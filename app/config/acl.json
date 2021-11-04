@@ -1,0 +1,235 @@
+[{
+        "role": "admin",
+        "permissions": [{
+            "resource": "*",
+            "methods": "*",
+            "action": "allow"
+        }]
+    },
+    {
+        "role": "planner",
+        "permissions": [{
+                "resource": "users/:id",
+                "methods": ["GET"],
+                "action": "allow"
+            },
+            {
+                "resource": "users/:id",
+                "methods": ["PUT"],
+                "action": "allow"
+            },
+            {
+                "resource": "weighbridges",
+                "methods": ["GET"],
+                "action": "allow"
+            },
+            {
+                "resource": "weighbridges/:id",
+                "methods": ["GET"],
+                "action": "allow"
+            },
+            {
+                "resource": "vehicle-entrances",
+                "methods": ["GET"],
+                "action": "allow"
+            },
+            {
+                "resource": "vehicle-entrances/:id",
+                "methods": ["GET", "POST", "PUT", "DELETE"],
+                "action": "allow"
+            },
+            {
+                "resource": "carriers",
+                "methods": ["GET"],
+                "action": "allow"
+            },
+            {
+                "resource": "clients",
+                "methods": ["GET"],
+                "action": "allow"
+            },
+            {
+                "resource": "orders",
+                "methods": ["GET"],
+                "action": "allow"
+            },
+            {
+                "resource": "drivers",
+                "methods": ["GET"],
+                "action": "allow"
+            },
+            {
+                "resource": "drivers/:id",
+                "methods": ["GET", "POST", "PUT", "DELETE"],
+                "action": "allow"
+            },
+            {
+                "resource": "vehicles",
+                "methods": ["GET"],
+                "action": "allow"
+            },
+            {
+                "resource": "vehicles/:id",
+                "methods": ["GET", "POST", "PUT", "DELETE"],
+                "action": "allow"
+            },
+            {
+                "resource": "plans",
+                "methods": ["GET"],
+                "action": "allow"
+            },
+            {
+                "resource": "plans/:id",
+                "methods": ["GET", "POST", "PUT", "DELETE"],
+                "action": "allow"
+            },
+            {
+                "resource": "plan-orders/:planId",
+                "methods": ["GET"],
+                "action": "allow"
+            },            
+            {
+                "resource": "plans-orders",
+                "methods": ["POST", "DELETE"],
+                "action": "allow"
+            }
+        ]
+    },
+    {
+        "role": "weigher",
+        "permissions": [{
+                "resource": "users/:id",
+                "methods": ["GET"],
+                "action": "allow"
+            },
+            {
+                "resource": "users/:id",
+                "methods": ["PUT"],
+                "action": "allow"
+            },
+            {
+                "resource": "weighbridges",
+                "methods": ["GET"],
+                "action": "allow"
+            },
+            {
+                "resource": "weighbridges/:id",
+                "methods": ["GET"],
+                "action": "allow"
+            }, {
+                "resource": "clients",
+                "methods": ["GET"],
+                "action": "allow"
+            },
+            {
+                "resource": "carriers",
+                "methods": ["GET"],
+                "action": "allow"
+            },
+            {
+                "resource": "drivers",
+                "methods": ["GET"],
+                "action": "allow"
+            },
+            {
+                "resource": "drivers/:id",
+                "methods": ["GET", "POST", "PUT", "DELETE"],
+                "action": "allow"
+            },
+            {
+                "resource": "vehicles",
+                "methods": ["GET"],
+                "action": "allow"
+            },
+            {
+                "resource": "vehicles/:id",
+                "methods": ["GET", "POST", "PUT", "DELETE"],
+                "action": "allow"
+            },
+            {
+                "resource": "vehicle-entrances",
+                "methods": ["GET"],
+                "action": "allow"
+            },
+            {
+                "resource": "vehicle-entrances/:id",
+                "methods": ["GET", "POST", "PUT", "DELETE"],
+                "action": "allow"
+            },
+            {
+                "resource": "plans",
+                "methods": ["GET"],
+                "action": "allow"
+            },
+            {
+                "resource": "plans/:id",
+                "methods": ["GET"],
+                "action": "allow"
+            },
+            {
+                "resource": "plan-orders/:planId",
+                "methods": ["GET"],
+                "action": "allow"
+            }
+        ]
+    },
+    {
+        "role": "doorman",
+        "permissions": [{
+                "resource": "users/:id",
+                "methods": ["GET"],
+                "action": "allow"
+            },
+            {
+                "resource": "users/:id",
+                "methods": ["PUT"],
+                "action": "allow"
+            },
+            {
+                "resource": "weighbridges",
+                "methods": ["GET"],
+                "action": "allow"
+            },
+            {
+                "resource": "weighbridges/:id",
+                "methods": ["GET"],
+                "action": "allow"
+            },
+            {
+                "resource": "carriers",
+                "methods": ["GET"],
+                "action": "allow"
+            },
+            {
+                "resource": "drivers",
+                "methods": ["GET"],
+                "action": "allow"
+            },
+            {
+                "resource": "drivers/:id",
+                "methods": ["GET", "POST", "PUT", "DELETE"],
+                "action": "allow"
+            },
+            {
+                "resource": "vehicles",
+                "methods": ["GET"],
+                "action": "allow"
+            },
+            {
+                "resource": "vehicles/:id",
+                "methods": ["GET", "POST", "PUT", "DELETE"],
+                "action": "allow"
+            },
+            {
+                "resource": "vehicle-entrances",
+                "methods": ["GET"],
+                "action": "allow"
+            },
+            {
+                "resource": "vehicle-entrances/:id",
+                "methods": ["GET", "POST", "PUT", "DELETE"],
+                "action": "allow"
+            }
+        ]
+    }
+]

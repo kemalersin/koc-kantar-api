@@ -1,0 +1,18 @@
+import { Router } from "restify-router";
+
+import { convertRefs, convertDates } from "../helpers";
+
+import * as plans from "../controllers/plans.controller";
+
+const router = new Router();
+
+const refFields = ["client", "vehicleEntrance"];
+const dateFields = ["planDate", "approveDate"];
+
+router.get("/plans/:id", plans.detail());
+router.get("/plans", plans.query());
+router.post("/plans", plans.init(), convertDates(dateFields), convertRefs(refFields), plans.insert());
+router.put("/plans/:id", plans.init(), convertDates(dateFields), convertRefs(refFields), plans.update());
+router.del("/plans/:id", plans.remove());
+
+export default router;

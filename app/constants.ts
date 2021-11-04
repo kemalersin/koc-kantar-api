@@ -1,0 +1,22 @@
+export enum Role {
+    Admin = 'admin',
+    Planner = 'planner',
+    Weigher = 'weigher',
+    Doorman = 'doorman'
+}
+
+export enum VehicleStatus {
+    Pending = 1,
+    Approved = 2,
+    Left = 3
+}
+
+export enum PlanStatus {
+    Pending = 1,
+    Approved = 2
+}
+
+export enum PlanType {
+    Sales = 1,
+    Purchase = 2
+}
