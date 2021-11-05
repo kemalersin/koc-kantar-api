@@ -22,9 +22,14 @@ const fields = `
   ITM.CODE AS [item.code],  
   ITM.NAME AS [item.name],  
   planOrder.amount AS remAmount,
-  OLN.AMOUNT-OLN.SHIPPEDAMOUNT AS orderAmount,
-  ISNULL(XT.A_BAGA, 1) AS bundleWeight,
-  [planOrder].amount / ISNULL(XT.A_BAGA, 1) AS bundleCount
+  (OLN.AMOUNT - OLN.SHIPPEDAMOUNT)*OLN.UINFO2/OLN.UINFO1 AS orderAmount,
+  ISNULL(XT.A_BAGA, 0) AS bundleWeight,
+  [planOrder].amount / (
+    CASE ISNULL(XT.A_BAGA, 1)
+      WHEN 0 THEN 1
+      ELSE XT.A_BAGA
+    END
+  ) AS bundleCount
 `;
 
 const condition = `

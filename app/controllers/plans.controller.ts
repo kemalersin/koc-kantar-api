@@ -34,11 +34,13 @@ const baseFields = `
     [Plan].planNr AS planNr,    
     [Plan].planType AS planType,
     [Plan].status AS status,       
+    [Plan].notes AS notes, 
     Client.LOGICALREF AS [client.id],
     Client.CODE AS [client.code],
     Client.DEFINITION_ AS [client.name],  
     Weighbridge.id AS [vehicleEntrance.weighbridge.id],       
     Weighbridge.name AS [vehicleEntrance.weighbridge.name],     
+    Carrier.CODE AS [vehicleEntrance.carrier.code],     
     Carrier.TITLE AS [vehicleEntrance.carrier.name],        
     Vehicle.plateNr AS [vehicleEntrance.vehicle.plateNr],
     Vehicle.capacity AS [vehicleEntrance.vehicle.capacity],     
@@ -140,9 +142,9 @@ export function init() {
     req.body.status = PlanStatus.Pending;
     req.body.planDate = new Date();
 
-    req.body.planNr = moment().format("YYMMDD-HHmmSS-") +
+    req.body.planNr = moment().format("YYMMDD-HHmm-") +
       randomstring.generate({
-        length: 3,
+        length: 2,
         charset: "numeric",
       });
 
