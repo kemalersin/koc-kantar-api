@@ -144,8 +144,9 @@ export function init() {
 
     req.body.planNr = moment().format("YYMMDD-HHmm-") +
       randomstring.generate({
-        length: 2,
-        charset: "numeric",
+        length: 3,
+        charset: "alphanumeric",
+        capitalization: "uppercase"
       });
 
     next();
