@@ -11,8 +11,8 @@ const dateFields = ["planDate", "approveDate"];
 
 router.get("/plans/:id", plans.detail());
 router.get("/plans", plans.query());
-router.post("/plans", plans.init(), convertDates(dateFields), convertRefs(refFields), plans.insert());
-router.put("/plans/:id", plans.init(), convertDates(dateFields), convertRefs(refFields), plans.update());
+router.post("/plans", plans.beforeUpsert(), convertDates(dateFields), convertRefs(refFields), plans.insert());
+router.put("/plans/:id", plans.beforeUpsert(), convertDates(dateFields), convertRefs(refFields), plans.update());
 router.del("/plans/:id", plans.remove());
 
 export default router;

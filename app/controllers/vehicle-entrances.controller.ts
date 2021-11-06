@@ -46,7 +46,7 @@ const baseFields = `
     (
       CASE VehicleEntrance.status
         WHEN 1 THEN VehicleEntrance.entranceDate
-        WHEN 2 THEN VehicleEntrance.approveDate
+        ELSE VehicleEntrance.approveDate
       END
     ) AS lastTransactionDate
 `;
@@ -73,7 +73,7 @@ const updateFields = `
     (
       CASE status
         WHEN 1 THEN entranceDate
-        WHEN 2 THEN approveDate
+        ELSE approveDate
       END
     ) AS lastTransactionDate    
   `;
@@ -89,9 +89,24 @@ export function query() {
     (req: Request) => {
       var filter = condition;
 
+      if (req.query.notUsed === "true") {
+        filter = `
+          ${filter} AND (
+            (
+              SELECT
+                TOP 1 id
+              FROM
+                Tbl_WB_Plans
+              WHERE
+                vehicleEntrance = VehicleEntrance.id
+            ) IS NULL
+          )
+        `;
+      }
+
       if (req.query.q) {
         filter = `
-            ${condition} AND (
+            ${filter} AND (
                 Carrier.TITLE LIKE '%${req.query.q}%' OR
                 Vehicle.plateNr LIKE '%${req.query.q}%' OR
                 Driver.name LIKE '%${req.query.q}%' OR          

@@ -8,7 +8,7 @@ export enum Role {
 export enum VehicleStatus {
     Pending = 1,
     Approved = 2,
-    Left = 3
+    Used = 3
 }
 
 export enum PlanStatus {

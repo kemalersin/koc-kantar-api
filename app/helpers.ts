@@ -289,6 +289,39 @@ export function getRecord(
   );
 }
 
+export function createRecord(
+  table: string,
+  fields: string,
+  uniqueField?: string,
+  preSave?: Function
+) {
+  return (req: Request, res: Response, next: Next) => {
+    const insert = () => {
+      const fieldList = map(req.body, (value, key) => key).join(",");
+      const valueList = map(req.body, (value, key) =>
+        value === null ? "null" : `'${value}'`
+      ).join(",");
+
+      const uniqueValue = uniqueField ? req.body[uniqueField] : null;
+
+      config.sql
+        .query(`INSERT INTO ${table} (${fieldList}) VALUES(${valueList})`)
+        .then(() =>
+          uniqueField
+            ? getRecord(table, fields, uniqueField, uniqueValue)(req, res, next)
+            : res.send()
+        )
+        .catch((error) => next(new restifyErrors.InternalServerError(error)));
+    };
+
+    if (preSave) {
+      return preSave(req, next, insert);
+    }
+
+    insert();
+  };
+}
+
 export function updateRecord(
   table: string,
   fields: string,
@@ -323,39 +356,6 @@ export function updateRecord(
     }
 
     update();
-  };
-}
-
-export function createRecord(
-  table: string,
-  fields: string,
-  uniqueField?: string,
-  preSave?: Function
-) {
-  return (req: Request, res: Response, next: Next) => {
-    const insert = () => {
-      const fieldList = map(req.body, (value, key) => key).join(",");
-      const valueList = map(req.body, (value, key) =>
-        value === null ? "null" : `'${value}'`
-      ).join(",");
-
-      const uniqueValue = uniqueField ? req.body[uniqueField] : null;
-
-      config.sql
-        .query(`INSERT INTO ${table} (${fieldList}) VALUES(${valueList})`)
-        .then(() =>
-          uniqueField
-            ? getRecord(table, fields, uniqueField, uniqueValue)(req, res, next)
-            : res.send()
-        )
-        .catch((error) => next(new restifyErrors.InternalServerError(error)));
-    };
-
-    if (preSave) {
-      return preSave(req, next, insert);
-    }
-
-    insert();
   };
 }
 

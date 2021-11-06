@@ -2,7 +2,11 @@ import moment from "moment";
 import randomstring from "randomstring";
 import { Request, Response, Next } from "restify";
 
-import { PlanStatus } from "../constants";
+import Plan from "../models/plan.model";
+
+import { PlanStatus, VehicleStatus } from "../constants";
+
+import config from "../config";
 
 import {
   getRecords,
@@ -84,6 +88,66 @@ const sort = {
   order: "desc"
 }
 
+async function updateVehicleEntrance(req: Request, next: Next, cb: Function) {
+  const id = req.params.id || 0;
+  const vehicleEntrance = req.body?.vehicleEntrance || 0;
+
+  await config.sql.query(
+    `
+      UPDATE
+        Tbl_WB_VehicleEntrances
+      SET
+        status=${VehicleStatus.Pending}
+      WHERE
+        id=(
+          SELECT
+            vehicleEntrance
+          FROM
+            Tbl_WB_Plans
+          WHERE
+            id=${id}
+        )
+    `
+  );
+
+  config.sql.query(
+    `
+      UPDATE
+        Tbl_WB_VehicleEntrances
+      SET
+        status=${VehicleStatus.Used}
+      WHERE
+        id=${vehicleEntrance}      
+    `
+  );
+
+  cb();
+}
+
+export function beforeUpsert() {
+  return (req: Request, res: Response, next: Next) => {
+    if (req.params.id) {
+      if (req.body.status == PlanStatus.Approved) {
+        req.body.approveDate = new Date();
+      }
+
+      return next();
+    }
+
+    req.body.status = PlanStatus.Pending;
+    req.body.planDate = new Date();
+
+    req.body.planNr = moment().format("YYMMDD-HHmm-") +
+      randomstring.generate({
+        length: 3,
+        charset: "alphanumeric",
+        capitalization: "uppercase"
+      });
+
+    next();
+  }
+}
+
 export function query() {
   return getRecords(
     baseTable,
@@ -94,7 +158,7 @@ export function query() {
       var filter;
 
       if (req.query.status) {
-        filter = `[Plan].status=${req.query.status}`; 
+        filter = `[Plan].status=${req.query.status}`;
       }
 
       if (req.query.q) {
@@ -129,38 +193,14 @@ export function detail() {
   );
 }
 
-export function init() {
-  return (req: Request, res: Response, next: Next) => {
-    if (req.params.id) {
-      if (req.body.status == PlanStatus.Approved) {
-        req.body.approveDate = new Date();
-      }
-
-      return next();
-    }
-
-    req.body.status = PlanStatus.Pending;
-    req.body.planDate = new Date();
-
-    req.body.planNr = moment().format("YYMMDD-HHmm-") +
-      randomstring.generate({
-        length: 3,
-        charset: "alphanumeric",
-        capitalization: "uppercase"
-      });
-
-    next();
-  }
-}
-
 export function insert() {
-  return createRecord(updateTable, updateFields, "planNr");
+  return createRecord(updateTable, updateFields, "planNr", updateVehicleEntrance);
 }
 
 export function update() {
-  return updateRecord(updateTable, updateFields);
+  return updateRecord(updateTable, updateFields, updateVehicleEntrance);
 }
 
 export function remove() {
-  return deleteRecord(updateTable);
+  return deleteRecord(updateTable, updateVehicleEntrance);
 }
