@@ -92,6 +92,16 @@
                 "resource": "plans-orders",
                 "methods": ["POST", "DELETE"],
                 "action": "allow"
+            },
+            {
+                "resource": "weighings",
+                "methods": ["GET"],
+                "action": "allow"
+            },
+            {
+                "resource": "weighings/:id",
+                "methods": ["GET", "POST", "PUT", "DELETE"],
+                "action": "allow"
             }
         ]
     },
@@ -169,6 +179,16 @@
             {
                 "resource": "plan-orders/:planId",
                 "methods": ["GET"],
+                "action": "allow"
+            },
+            {
+                "resource": "weighings",
+                "methods": ["GET"],
+                "action": "allow"
+            },
+            {
+                "resource": "weighings/:id",
+                "methods": ["GET", "POST", "PUT", "DELETE"],
                 "action": "allow"
             }
         ]

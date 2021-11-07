@@ -97,7 +97,7 @@ export function setUser() {
 export function convertRefs(refFields: string[]) {
   return async (req: Request, res: Response, next: Next) => {
     forEach(refFields, (refField) =>
-      req.body[refField]
+      req.body[refField] && req.body[refField].id
         ? (req.body[refField] = req.body[refField].id)
         : delete req.body[refField]
     );

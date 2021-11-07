@@ -13,7 +13,8 @@ export enum VehicleStatus {
 
 export enum PlanStatus {
     Pending = 1,
-    Approved = 2
+    Approved = 2,
+    Used = 3
 }
 
 export enum PlanType {

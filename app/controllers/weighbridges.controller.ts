@@ -2,7 +2,7 @@ import { Request } from "restify";
 import { getRecords, getRecord, createRecord, updateRecord, deleteRecord } from "../helpers";
 
 const baseTable = "Tbl_WB_Weighbridges";
-const baseFields = "id,name,description,connectKey";
+const baseFields = "id, name, description, ISNULL(tolerance, 0) AS tolerance, connectKey";
 
 export function query() {
   return getRecords(

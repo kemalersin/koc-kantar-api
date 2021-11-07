@@ -2,8 +2,6 @@ import moment from "moment";
 import randomstring from "randomstring";
 import { Request, Response, Next } from "restify";
 
-import Plan from "../models/plan.model";
-
 import { PlanStatus, VehicleStatus } from "../constants";
 
 import config from "../config";
@@ -57,7 +55,7 @@ const baseFields = `
     (
       CASE [Plan].status
         WHEN 1 THEN [Plan].planDate
-        WHEN 2 THEN [Plan].approveDate
+        ELSE [Plan].approveDate
       END
     ) AS lastTransactionDate
 `;
@@ -88,40 +86,100 @@ const sort = {
   order: "desc"
 }
 
-async function updateVehicleEntrance(req: Request, next: Next, cb: Function) {
-  const id = req.params.id || 0;
-  const vehicleEntrance = req.body?.vehicleEntrance || 0;
+export function updatePlanAndVehicleEntranceStatus(tableName: string = "Plans") {
+  return async (req: Request, next: Next, cb: Function) => {
+    const id = req.params.id || 0;
+    const vehicleEntrance = req.body?.vehicleEntrance || 0;
 
-  await config.sql.query(
-    `
-      UPDATE
-        Tbl_WB_VehicleEntrances
-      SET
-        status=${VehicleStatus.Pending}
-      WHERE
-        id=(
-          SELECT
-            vehicleEntrance
-          FROM
+    const planCondition = tableName === "Plans" ? "1=1" : `
+      id<>(
+        SELECT
+          ISNULL(vehicleEntrance, 0)  
+        FROM
+          Tbl_WB_Plans
+        WHERE
+          id=(
+            SELECT
+              [plan]
+            FROM
+              Tbl_WB_Weighings
+            WHERE
+              id=${id}
+          )
+      )
+    `;
+
+    await config.sql.query(
+      `
+        UPDATE
+          Tbl_WB_VehicleEntrances
+        SET
+          [status]=${VehicleStatus.Pending}
+        WHERE
+          id=(
+            SELECT
+              vehicleEntrance
+            FROM
+              Tbl_WB_${tableName}
+            WHERE
+              id=${id}
+          ) AND
+          ${planCondition}
+      `
+    );
+
+    await config.sql.query(
+      `
+        UPDATE
+          Tbl_WB_VehicleEntrances
+        SET
+          status=${VehicleStatus.Used}
+        WHERE
+          id=${vehicleEntrance}      
+      `
+    );
+
+
+    if (tableName === "Weighings") {
+      await config.sql.query(
+        `
+          UPDATE
             Tbl_WB_Plans
+          SET
+            [status]=${PlanStatus.Approved},
+            vehicleEntrance=Weighings.vehicleEntrance
+          FROM
+            Tbl_WB_Plans AS Plans,
+            Tbl_WB_Weighings AS Weighings
           WHERE
-            id=${id}
-        )
-    `
-  );
+            Weighings.id=${id} AND
+            Plans.id=Weighings.[plan]
+        `
+      );
 
-  config.sql.query(
-    `
-      UPDATE
-        Tbl_WB_VehicleEntrances
-      SET
-        status=${VehicleStatus.Used}
-      WHERE
-        id=${vehicleEntrance}      
-    `
-  );
+      config.sql.query(
+        `
+          UPDATE
+            Tbl_WB_Plans
+          SET
+            status=${PlanStatus.Used},
+            approveDate=GETDATE()
+          WHERE
+            id=(
+              SELECT
+                [plan]
+              FROM
+                Tbl_WB_Weighings
+              WHERE
+                id=${id} AND
+                ${req.body ? req.body.secondWeight || 0 : 0}<>0
+            )
+        `
+      );
+    }
 
-  cb();
+    cb();
+  }
 }
 
 export function beforeUpsert() {
@@ -194,13 +252,13 @@ export function detail() {
 }
 
 export function insert() {
-  return createRecord(updateTable, updateFields, "planNr", updateVehicleEntrance);
+  return createRecord(updateTable, updateFields, "planNr", updatePlanAndVehicleEntranceStatus());
 }
 
 export function update() {
-  return updateRecord(updateTable, updateFields, updateVehicleEntrance);
+  return updateRecord(updateTable, updateFields, updatePlanAndVehicleEntranceStatus());
 }
 
 export function remove() {
-  return deleteRecord(updateTable, updateVehicleEntrance);
+  return deleteRecord(updateTable, updatePlanAndVehicleEntranceStatus());
 }

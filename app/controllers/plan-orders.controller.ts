@@ -3,7 +3,7 @@ import { Request, Response, Next } from "restify";
 import config from "../config";
 import { respondWithResult, handleError, getRecords } from "../helpers";
 
-const baseTable = "Tbl_WB_PlanOrders AS planOrder";
+const baseTable = "Tbl_WB_PlanOrders AS PlanOrder";
 
 const tables = `
   ${baseTable},  
@@ -12,7 +12,7 @@ const tables = `
   LG_{FFF}_{DD}_ORFLINE AS OLN
   LEFT OUTER JOIN
     LG_XT1070{DD}_{FFF} AS XT
-      ON XT.PARLOGREF=OLN.LOGICALREF     
+      ON XT.PARLOGREF=OLN.LOGICALREF          
 `;
 
 const fields = `
@@ -21,8 +21,12 @@ const fields = `
   ITM.LOGICALREF AS [item.id],  
   ITM.CODE AS [item.code],  
   ITM.NAME AS [item.name],  
-  planOrder.amount AS remAmount,
-  (OLN.AMOUNT - OLN.SHIPPEDAMOUNT)*OLN.UINFO2/OLN.UINFO1 AS orderAmount,
+  PlanOrder.amount AS remAmount,  
+  (OLN.AMOUNT - OLN.SHIPPEDAMOUNT)*OLN.UINFO2/OLN.UINFO1 AS amount,
+  (OLN.SHIPPEDAMOUNT * OLN.UINFO2/OLN.UINFO1) AS shippedAmount
+`;
+
+const fieldsForPlan = `
   ISNULL(XT.A_BAGA, 0) AS bundleWeight,
   [planOrder].amount / (
     CASE ISNULL(XT.A_BAGA, 1)
@@ -32,30 +36,45 @@ const fields = `
   ) AS bundleCount
 `;
 
+const fieldsForWeighing = `
+  PlanOrder.bundleWeight AS bundleWeight,
+  PlanOrder.bundleCount AS bundleCount
+`
+
 const condition = `
-  planOrder.marked=0 AND
-  OLN.LOGICALREF=planOrder.[order] AND
+  PlanOrder.marked=0 AND
+  OLN.LOGICALREF=PlanOrder.[order] AND
   ORF.LOGICALREF=OLN.ORDFICHEREF AND             
   ITM.LOGICALREF=OLN.STOCKREF 
 `;
 
 export function query() {
-  return getRecords(
-    baseTable,
-    tables,
-    fields,
-    { over: "planOrder.id", orderBy: "id", disablePaging: true },
-    (req: Request) => {
-      var filter = condition;
+  return (req: Request, res: Response, next: Next) => {
+    const _fields = `
+      ${fields}, ${
+        req.query.forWeighing === "true" ?
+        fieldsForWeighing :
+        fieldsForPlan
+      }
+    `;
 
-      filter = `
+    getRecords(
+      baseTable,
+      tables,
+      _fields,
+      { over: "PlanOrder.id", orderBy: "id", disablePaging: true },
+      (req: Request) => {
+        var filter = condition;
+
+        filter = `
         ${filter} AND
-        planOrder.[plan]=${req.params.planId}
+        PlanOrder.[plan]=${req.params.planId}
       `;
 
-      return filter;
-    }
-  );
+        return filter;
+      }
+    )(req, res, next);
+  }
 }
 
 export function clean() {
@@ -104,19 +123,25 @@ export function upsert() {
                 [plan],
                 [order],
                 amount,
+                bundleWeight,
+                bundleCount,
                 marked
               )
               VALUES (
                 ${plan.id},
                 ${order.id},
-                ${order.remAmount},
+                ${order.remAmount || 0},
+                ${order.bundleWeight},                
+                ${order.bundleCount},                 
                 0
               )
           ELSE
             UPDATE
               Tbl_WB_PlanOrders
             SET
-                amount=${order.remAmount}
+                amount=${order.remAmount || "amount"},
+                bundleWeight=${order.bundleWeight},
+                bundleCount=${order.bundleCount}
             WHERE
                 [plan]=${plan.id} AND
                 [order]=${order.id}
