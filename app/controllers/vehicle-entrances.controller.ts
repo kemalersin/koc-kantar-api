@@ -111,6 +111,7 @@ export function query() {
             ${filter} AND (
                 Carrier.TITLE LIKE '%${req.query.q}%' OR
                 Vehicle.plateNr LIKE '%${req.query.q}%' OR
+                Weighbridge.name LIKE '%${req.query.q}%' OR                 
                 Driver.name LIKE '%${req.query.q}%' OR          
                 Driver.tckNr LIKE '%${req.query.q}%'             
             )

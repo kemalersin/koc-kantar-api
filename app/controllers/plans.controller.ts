@@ -213,22 +213,33 @@ export function query() {
     baseFields,
     sort,
     (req: Request) => {
-      var filter;
+      var filter = "1=1";
 
-      if (req.query.status) {
-        filter = `[Plan].status=${req.query.status}`;
+      if (req.query.useable === "true") {
+        filter = `
+          [Plan].status=${PlanStatus.Approved} AND
+          [Plan].id<>ISNULL((
+            SELECT
+              TOP 1 [plan]
+            FROM
+              Tbl_WB_Weighings
+            WHERE
+              [plan]=[Plan].id
+          ), 0)
+        `;
       }
 
       if (req.query.q) {
         filter = `
             ${filter} AND (
-              [Plan].planNr LIKE '%${req.query.q}%' OR        
-              Client.CODE LIKE '%${req.query.q}%' OR        
-              Client.DEFINITION_ LIKE '%${req.query.q}%' OR        
+              [Plan].planNr LIKE '%${req.query.q}%' OR
+              Client.CODE LIKE '%${req.query.q}%' OR
+              Client.DEFINITION_ LIKE '%${req.query.q}%' OR
+              Weighbridge.name LIKE '%${req.query.q}%' OR                 
               Carrier.TITLE LIKE '%${req.query.q}%' OR
               Vehicle.plateNr LIKE '%${req.query.q}%' OR
-              Driver.name LIKE '%${req.query.q}%' OR          
-              Driver.tckNr LIKE '%${req.query.q}%'             
+              Driver.name LIKE '%${req.query.q}%' OR
+              Driver.tckNr LIKE '%${req.query.q}%'
             )
         `;
       }

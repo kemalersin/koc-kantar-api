@@ -91,12 +91,6 @@ const sort = {
   order: "desc"
 }
 
-function updatePlan() {
-  return async (req: Request, next: Next) => {
-
-  }
-}
-
 export function beforeUpsert() {
   return (req: Request, res: Response, next: Next) => {
     req.body["[plan]"] = req.body.plan;    
@@ -128,6 +122,7 @@ export function query() {
           Client.CODE LIKE '%${req.query.q}%' OR        
           Client.DEFINITION_ LIKE '%${req.query.q}%' OR        
           Carrier.TITLE LIKE '%${req.query.q}%' OR
+          Weighbridge.name LIKE '%${req.query.q}%' OR           
           Vehicle.plateNr LIKE '%${req.query.q}%' OR
           Driver.name LIKE '%${req.query.q}%' OR          
           Driver.tckNr LIKE '%${req.query.q}%'             
