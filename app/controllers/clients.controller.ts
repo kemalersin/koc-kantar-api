@@ -16,9 +16,9 @@ const fields = `
   CODE AS code,
   DEFINITION_ AS name,
   TAXNR AS taxNr,
+  SPECODE AS speCode,  
   CITY AS city,
-  COUNTRY AS country,
-  ISNULL(DEBIT - CREDIT, 0) AS balance
+  COUNTRY AS country
 `;
 
 const condition = `

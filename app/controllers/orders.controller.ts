@@ -49,7 +49,7 @@ const fields = `
   ISNULL(XT.A_BAGA, 0) AS bundleWeight,
   (
     (OLN.AMOUNT - OLN.SHIPPEDAMOUNT) * OLN.UINFO2/OLN.UINFO1
-  ) - ISNULL(planOrders.amount, 0) AS remAmount,   
+  ) - ISNULL(planOrders.amount, 0) AS remAmount, 
   (
     (
       (OLN.AMOUNT - OLN.SHIPPEDAMOUNT) * OLN.UINFO2/OLN.UINFO1

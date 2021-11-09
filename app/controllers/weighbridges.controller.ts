@@ -1,8 +1,35 @@
-import { Request } from "restify";
-import { getRecords, getRecord, createRecord, updateRecord, deleteRecord } from "../helpers";
+import { Request, Response, Next } from "restify";
+import restifyErrors from "restify-errors";
+
+import {
+  getRecords,
+  getRecord,
+  createRecord,
+  updateRecord,
+  deleteRecord,
+} from "../helpers";
+
+import app from "../app";
+import config from "../config";
 
 const baseTable = "Tbl_WB_Weighbridges";
-const baseFields = "id, name, description, ISNULL(tolerance, 0) AS tolerance, connectKey";
+const baseFields =
+  "id, name, description, ISNULL(tolerance, 0) AS tolerance, connectKey";
+
+export function setWeight() {
+  return (req: Request, res: Response, next: Next) => {
+    const connectKey = req.body?.connectKey;
+    const weight: number = +req.body?.weight;
+
+    if (!(connectKey && weight)) {
+      next(new restifyErrors.NotAcceptableError());
+      return;
+    }
+
+    app.io.sockets.in(connectKey).emit("weight", weight);
+    res.send();
+  };
+}
 
 export function query() {
   return getRecords(

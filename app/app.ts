@@ -95,16 +95,12 @@ server.listen(config.port, () =>
 );
 
 io.on("connection", (socket: any) => {
-  socket.on("join", function (user: any) {
-    jwt.verify(user?.token, config.secret, (err: any, decoded: any) => {
-      if (!err) {
-        socket.join(user?.role === "admin" ? "admins" : "users");
-      }
-    });
+  socket.on("joinWeighbridge", function (connectKey: string) {
+    socket.join(connectKey);
   });
 
-  socket.on("leave", function (room: any) {
-    socket.leave(room || "admins");
+  socket.on("leaveWeighbridge", function (connectKey: string) {
+    socket.leave(connectKey);
   });
 });
 

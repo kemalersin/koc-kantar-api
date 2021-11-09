@@ -47,6 +47,10 @@ export default {
         methods: ["POST"],
       },     
       {
+        url: "/weighbridges/set-weight",
+        methods: ["POST"],
+      },      
+      {
         url: /\/public/i
       }
     ],
