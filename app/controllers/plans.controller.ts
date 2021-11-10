@@ -11,9 +11,10 @@ import {
   createRecord,
   updateRecord,
   deleteRecord,
+  setFirmAndPeriod
 } from "../helpers";
 
-const baseTable = "Tbl_WB_Plans AS [Plan]";
+const baseTable = "Tbl_WB_{FFF}_{DD}_Plans AS [Plan]";
 
 const tables = `
   ${baseTable}
@@ -60,7 +61,7 @@ const baseFields = `
     ) AS lastTransactionDate
 `;
 
-const updateTable = "Tbl_WB_Plans";
+const updateTable = "Tbl_WB_{FFF}_{DD}_Plans";
 
 const updateFields = `
     id,
@@ -91,41 +92,43 @@ export function updatePlanAndVehicleEntranceStatus(tableName: string = "Plans") 
     const id = req.params.id || 0;
     const vehicleEntrance = req.body?.vehicleEntrance || 0;
 
-    const planCondition = tableName === "Plans" ? "1=1" : `
+    const planCondition = tableName === "Plans" ? "1=1" : setFirmAndPeriod(`
       id<>(
         SELECT
           ISNULL(vehicleEntrance, 0)  
         FROM
-          Tbl_WB_Plans
+          Tbl_WB_{FFF}_{DD}_Plans
         WHERE
           id=(
             SELECT
               [plan]
             FROM
-              Tbl_WB_Weighings
+              Tbl_WB_{FFF}_{DD}_Weighings
             WHERE
               id=${id}
           )
       )
-    `;
+    `);
 
     await config.sql.query(
-      `
-        UPDATE
-          Tbl_WB_VehicleEntrances
-        SET
-          [status]=${VehicleStatus.Pending}
-        WHERE
-          id=(
-            SELECT
-              vehicleEntrance
-            FROM
-              Tbl_WB_${tableName}
-            WHERE
-              id=${id}
-          ) AND
-          ${planCondition}
-      `
+      setFirmAndPeriod(
+        `
+          UPDATE
+            Tbl_WB_VehicleEntrances
+          SET
+            [status]=${VehicleStatus.Pending}
+          WHERE
+            id=(
+              SELECT
+                vehicleEntrance
+              FROM
+                Tbl_WB_{FFF}_{DD}_${tableName}
+              WHERE
+                id=${id}
+            ) AND
+            ${planCondition}
+        `
+      )
     );
 
     await config.sql.query(
@@ -142,39 +145,43 @@ export function updatePlanAndVehicleEntranceStatus(tableName: string = "Plans") 
 
     if (tableName === "Weighings") {
       await config.sql.query(
-        `
-          UPDATE
-            Tbl_WB_Plans
-          SET
-            [status]=${PlanStatus.Approved},
-            vehicleEntrance=Weighings.vehicleEntrance
-          FROM
-            Tbl_WB_Plans AS Plans,
-            Tbl_WB_Weighings AS Weighings
-          WHERE
-            Weighings.id=${id} AND
-            Plans.id=Weighings.[plan]
-        `
+        setFirmAndPeriod(
+          `
+            UPDATE
+              Tbl_WB_{FFF}_{DD}_Plans
+            SET
+              [status]=${PlanStatus.Approved},
+              vehicleEntrance=Weighings.vehicleEntrance
+            FROM
+              Tbl_WB_{FFF}_{DD}_Plans AS Plans,
+              Tbl_WB_{FFF}_{DD}_Weighings AS Weighings
+            WHERE
+              Weighings.id=${id} AND
+              Plans.id=Weighings.[plan]
+          `
+        )
       );
 
       config.sql.query(
-        `
-          UPDATE
-            Tbl_WB_Plans
-          SET
-            status=${PlanStatus.Used},
-            approveDate=GETDATE()
-          WHERE
-            id=(
-              SELECT
-                [plan]
-              FROM
-                Tbl_WB_Weighings
-              WHERE
-                id=${id} AND
-                ${req.body ? req.body.secondWeight || 0 : 0}<>0
-            )
-        `
+        setFirmAndPeriod(
+          `
+            UPDATE
+              Tbl_WB_{FFF}_{DD}_Plans
+            SET
+              status=${PlanStatus.Used},
+              approveDate=GETDATE()
+            WHERE
+              id=(
+                SELECT
+                  [plan]
+                FROM
+                  Tbl_WB_{FFF}_{DD}_Weighings
+                WHERE
+                  id=${id} AND
+                  ${req.body ? req.body.secondWeight || 0 : 0}<>0
+              )
+          `
+        )
       );
     }
 
@@ -222,7 +229,7 @@ export function query() {
             SELECT
               TOP 1 [plan]
             FROM
-              Tbl_WB_Weighings
+              Tbl_WB_{FFF}_{DD}_Weighings
             WHERE
               [plan]=[Plan].id
           ), 0)

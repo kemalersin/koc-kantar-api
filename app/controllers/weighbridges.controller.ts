@@ -1,6 +1,8 @@
 import { Request, Response, Next } from "restify";
 import restifyErrors from "restify-errors";
 
+import config from "../config";
+
 import {
   getRecords,
   getRecord,
@@ -10,7 +12,6 @@ import {
 } from "../helpers";
 
 import app from "../app";
-import config from "../config";
 
 const baseTable = "Tbl_WB_Weighbridges";
 const baseFields =
@@ -26,7 +27,25 @@ export function setWeight() {
       return;
     }
 
-    app.io.sockets.in(connectKey).emit("weight", weight);
+    config.sql
+      .query(
+        `
+          SELECT
+            id
+          FROM
+            Tbl_WB_Weighbridges
+          WHERE
+            connectKey='${connectKey}'
+        `
+      )
+      .then((data: any) => {
+        if (data && data.recordset[0]) {
+          app.io.sockets
+            .in(`weighbridge_${data.recordset[0].id}`)
+            .emit("weight", weight);
+        }
+      });
+
     res.send();
   };
 }

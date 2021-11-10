@@ -10,13 +10,13 @@ import restifyErrors from "restify-errors";
 
 import config from "./config";
 
-function getSQLDate(date: Date, short: boolean = true) {
+export function getSQLDate(date: Date, short: boolean = true) {
   var formatStr = short ? "YYYY-MM-DD 00:00:00.000" : "YYYY-MM-DD HH:mm:ss.SSS";
 
   return moment(date).format(formatStr);
 }
 
-function deepen(obj: any) {
+export function deepen(obj: any) {
   const result = {};
 
   for (const objectPath in obj) {
@@ -34,6 +34,12 @@ function deepen(obj: any) {
   }
 
   return result;
+}
+
+export function setFirmAndPeriod(query: string) {
+  return query ? query
+    .replace(/{FFF}/g, config.erpFirmNr)
+    .replace(/{DD}/g, config.erpPeriodNr) : '';
 }
 
 export function validationError(res: Response, statusCode?: number) {
@@ -215,17 +221,15 @@ export function getRecords(
     const order = req.query.order || baseSort.order || "asc";
     const p = +(req.query.p || 0);
 
+    const filterStr = setFirmAndPeriod(filter(req));
+
     var pageSize = +(req.query.pageSize || 50);
 
-    baseTable = baseTable
-      .replace(/{FFF}/g, config.erpFirmNr)
-      .replace(/{DD}/g, config.erpPeriodNr);
+    baseTable = setFirmAndPeriod(baseTable);
 
     tables = !tables
       ? baseTable
-      : tables
-          .replace(/{FFF}/g, config.erpFirmNr)
-          .replace(/{DD}/g, config.erpPeriodNr);
+      : setFirmAndPeriod(tables);
 
     const totalCount = (
       await config.sql.query(`
@@ -234,7 +238,7 @@ export function getRecords(
           FROM
             ${tables}
           WHERE
-            ${filter(req) || "1=1"}         
+            ${filterStr || "1=1"}         
         `)
     ).recordset[0].count;
 
@@ -252,7 +256,7 @@ export function getRecords(
           FROM
             ${tables}          
           WHERE
-            ${filter(req) || "1=1"}          
+            ${filterStr || "1=1"}          
         ) AS t
         WHERE
           rowNr BETWEEN ${p * pageSize + 1} AND ${p * pageSize + pageSize}
@@ -304,6 +308,8 @@ export function createRecord(
 
       const uniqueValue = uniqueField ? req.body[uniqueField] : null;
 
+      table = setFirmAndPeriod(table);
+
       config.sql
         .query(`INSERT INTO ${table} (${fieldList}) VALUES(${valueList})`)
         .then(() =>
@@ -335,6 +341,8 @@ export function updateRecord(
         req.body,
         (value, key) => `${key}='${value === null ? "" : value}'`
       ).join(",");
+
+      table = setFirmAndPeriod(table);
 
       config.sql
         .query(

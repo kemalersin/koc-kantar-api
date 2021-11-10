@@ -102,6 +102,11 @@
                 "resource": "weighings/:id",
                 "methods": ["GET", "POST", "PUT", "DELETE"],
                 "action": "allow"
+            },
+            {
+                "resource": "sync/:id",
+                "methods": ["POST", "DELETE"],
+                "action": "allow"
             }
         ]
     },
@@ -189,6 +194,11 @@
             {
                 "resource": "weighings/:id",
                 "methods": ["GET", "POST", "PUT", "DELETE"],
+                "action": "allow"
+            },
+            {
+                "resource": "sync/:id",
+                "methods": ["POST", "DELETE"],
                 "action": "allow"
             }
         ]

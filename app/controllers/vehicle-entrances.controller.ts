@@ -38,6 +38,8 @@ const baseFields = `
     Driver.notes AS [driver.notes],
     Weighbridge.id AS [weighbridge.id],     
     Weighbridge.name AS [weighbridge.name],    
+    Weighbridge.tolerance AS [weighbridge.tolerance],     
+    Weighbridge.connectKey AS [weighbridge.connectKey],     
     ISNULL(Weighbridge.tolerance, 0) AS [weighbridge.tolerance],      
     Carrier.LOGICALREF AS [carrier.id],      
     Carrier.CODE AS [carrier.code],       
@@ -98,7 +100,7 @@ export function query() {
               SELECT
                 TOP 1 id
               FROM
-                Tbl_WB_Plans
+                Tbl_WB_{FFF}_{DD}_Plans
               WHERE
                 vehicleEntrance = VehicleEntrance.id
             ) IS NULL

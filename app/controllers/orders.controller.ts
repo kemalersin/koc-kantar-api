@@ -17,10 +17,10 @@ const tables = `
         PO2.[order],
         SUM(PO2.amount) AS amount
       FROM
-        Tbl_WB_PlanOrders AS PO1
-        JOIN Tbl_WB_Plans AS PLN
+        Tbl_WB_{FFF}_{DD}_PlanOrders AS PO1
+        JOIN Tbl_WB_{FFF}_{DD}_Plans AS PLN
           ON PLN.id=PO1.[plan]        
-        JOIN Tbl_WB_PlanOrders AS PO2
+        JOIN Tbl_WB_{FFF}_{DD}_PlanOrders AS PO2
           ON PO2.[order]=PO1.[order] AND PO2.[plan]=PO1.[plan]
       WHERE
         PLN.status IN (1, 2) AND (

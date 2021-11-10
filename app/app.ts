@@ -4,7 +4,6 @@ import path from "path";
 import moment from "moment";
 import dotenv from "dotenv";
 import restify from "restify";
-import jwt from "jsonwebtoken";
 import unless from "express-unless";
 
 import * as Logger from "bunyan";
@@ -95,12 +94,12 @@ server.listen(config.port, () =>
 );
 
 io.on("connection", (socket: any) => {
-  socket.on("joinWeighbridge", function (connectKey: string) {
-    socket.join(connectKey);
+  socket.on("joinWeighbridge", function (id: number) {
+    socket.join(`weighbridge_${id}`);
   });
 
-  socket.on("leaveWeighbridge", function (connectKey: string) {
-    socket.leave(connectKey);
+  socket.on("leaveWeighbridge", function (id: number) {
+    socket.leave(`weighbridge_${id}`);
   });
 });
 

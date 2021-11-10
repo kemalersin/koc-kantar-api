@@ -9,16 +9,14 @@ import {
   deleteRecord,
 } from "../helpers";
 
-const baseTable = "Tbl_WB_Weighings AS Weighing";
+const baseTable = "Tbl_WB_{FFF}_{DD}_Weighings AS Weighing";
 
 const tables = `
   ${baseTable}
   LEFT OUTER JOIN
     Tbl_WB_VehicleEntrances AS VehicleEntrance ON VehicleEntrance.id=Weighing.vehicleEntrance 
   LEFT OUTER JOIN
-    Tbl_WB_Weighbridges AS Weighbridge ON Weighbridge.id=VehicleEntrance.weighbridge     
-  LEFT OUTER JOIN
-    Tbl_WB_Weighbridges AS SecondWeighbridge ON SecondWeighbridge.id=Weighing.secondWeighbridge      
+    Tbl_WB_Weighbridges AS Weighbridge ON Weighbridge.id=VehicleEntrance.weighbridge    
   LEFT OUTER JOIN
     L_SHPAGENT AS Carrier ON Carrier.LOGICALREF=VehicleEntrance.carrier
   LEFT OUTER JOIN
@@ -26,7 +24,7 @@ const tables = `
   LEFT OUTER JOIN
     Tbl_WB_Vehicles AS Vehicle ON Vehicle.id=VehicleEntrance.vehicle      
   LEFT OUTER JOIN
-    Tbl_WB_Plans AS [Plan] ON [Plan].id=Weighing.[plan]   
+    Tbl_WB_{FFF}_{DD}_Plans AS [Plan] ON [Plan].id=Weighing.[plan]   
   LEFT OUTER JOIN
     LG_{FFF}_CLCARD AS Client ON Client.LOGICALREF=[Plan].client 
 `;
@@ -50,10 +48,8 @@ const baseFields = `
     Client.CODE AS [plan.client.code],
     Client.DEFINITION_ AS [plan.client.name],  
     Weighbridge.id AS [vehicleEntrance.weighbridge.id],       
-    Weighbridge.name AS [vehicleEntrance.weighbridge.name],  
-    ISNULL(Weighbridge.tolerance, 0) AS [vehicleEntrance.weighbridge.tolerance],      
-    SecondWeighbridge.id AS [secondWeighbridge.id],       
-    SecondWeighbridge.name AS [secondWeighbridge.name],        
+    Weighbridge.name AS [vehicleEntrance.weighbridge.name],      
+    ISNULL(Weighbridge.tolerance, 0) AS [vehicleEntrance.weighbridge.tolerance],     
     Carrier.CODE AS [vehicleEntrance.carrier.code],     
     Carrier.TITLE AS [vehicleEntrance.carrier.name],        
     Vehicle.plateNr AS [vehicleEntrance.vehicle.plateNr],
@@ -66,13 +62,12 @@ const baseFields = `
     VehicleEntrance.status AS [vehicleEntrance.status]
 `;
 
-const updateTable = "Tbl_WB_Weighings";
+const updateTable = "Tbl_WB_{FFF}_{DD}_Weighings";
 
 const updateFields = `
     id,
     firstWeight,
     firstWeightDate,
-    secondWeighbridge,
     secondWeight,   
     secondWeightDate, 
     notes,
@@ -114,7 +109,7 @@ export function query() {
     baseFields,
     sort,
     (req: Request) => {
-      var filter;
+      var filter = '';
 
       if (req.query.q) {
         filter = `

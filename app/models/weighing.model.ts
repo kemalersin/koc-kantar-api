@@ -8,7 +8,6 @@ export default interface IWeighing {
   vehicleEntrance: VehicleEntrance;
   firstWeight: number;
   firstWeighDate: Date;  
-  secondWeighbridge: Weighbridge;
   secondWeight: number;
   secondWeightDate: Date;  
   lastTransactionDate: Date;  

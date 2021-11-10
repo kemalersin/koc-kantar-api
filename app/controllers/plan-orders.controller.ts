@@ -1,9 +1,9 @@
 import { Request, Response, Next } from "restify";
 
 import config from "../config";
-import { respondWithResult, handleError, getRecords } from "../helpers";
+import { setFirmAndPeriod, respondWithResult, handleError, getRecords } from "../helpers";
 
-const baseTable = "Tbl_WB_PlanOrders AS PlanOrder";
+const baseTable = "Tbl_WB_{FFF}_{DD}_PlanOrders AS PlanOrder";
 
 const tables = `
   ${baseTable},  
@@ -39,7 +39,7 @@ const fieldsForPlan = `
 const fieldsForWeighing = `
   PlanOrder.bundleWeight AS bundleWeight,
   PlanOrder.bundleCount AS bundleCount
-`
+`;
 
 const condition = `
   PlanOrder.marked=0 AND
@@ -52,10 +52,8 @@ export function query() {
   return (req: Request, res: Response, next: Next) => {
     const _fields = `
       ${fields}, ${
-        req.query.forWeighing === "true" ?
-        fieldsForWeighing :
-        fieldsForPlan
-      }
+      req.query.forWeighing === "true" ? fieldsForWeighing : fieldsForPlan
+    }
     `;
 
     getRecords(
@@ -67,34 +65,39 @@ export function query() {
         var filter = condition;
 
         filter = `
-        ${filter} AND
-        PlanOrder.[plan]=${req.params.planId}
-      `;
+          ${filter} AND
+          PlanOrder.[plan]=${req.params.planId}
+        `;
 
         return filter;
       }
     )(req, res, next);
-  }
+  };
 }
 
 export function clean() {
   return (req: Request, res: Response, next: Next) => {
-    const query = req.query.clear === "true"
-      ? `
-          DELETE FROM
-            Tbl_WB_PlanOrders
-          WHERE
-            marked=1 AND
-            [plan]=${req.params.planId}
-        `
-      : `
-          UPDATE
-            Tbl_WB_PlanOrders
-          SET
-            marked=0
-          WHERE
-            [plan]=${req.params.planId}
-        `;
+    const query =
+      req.query.clear === "true"
+        ? setFirmAndPeriod(
+            `
+              DELETE FROM
+                Tbl_WB_{FFF}_{DD}_PlanOrders
+              WHERE
+                marked=1 AND
+                [plan]=${req.params.planId}
+            `
+        )
+        : setFirmAndPeriod(
+            `
+              UPDATE
+                Tbl_WB_{FFF}_{DD}_PlanOrders
+              SET
+                marked=0
+              WHERE
+                [plan]=${req.params.planId}
+            `
+          );
 
     config.sql.query(query).then(respondWithResult(res)).catch(handleError);
   };
@@ -107,45 +110,47 @@ export function upsert() {
 
     config.sql
       .query(
-        `
-          IF (
-            SELECT
-              1
-            FROM
-              Tbl_WB_PlanOrders
-            WHERE
-              [plan]=${plan.id} AND
-              [order]=${order.id}
-          ) IS NULL
-            INSERT INTO
-              Tbl_WB_PlanOrders
-              (
-                [plan],
-                [order],
-                amount,
-                bundleWeight,
-                bundleCount,
-                marked
-              )
-              VALUES (
-                ${plan.id},
-                ${order.id},
-                ${order.remAmount || 0},
-                ${order.bundleWeight},                
-                ${order.bundleCount},                 
-                0
-              )
-          ELSE
-            UPDATE
-              Tbl_WB_PlanOrders
-            SET
-                amount=${order.remAmount || "amount"},
-                bundleWeight=${order.bundleWeight},
-                bundleCount=${order.bundleCount}
-            WHERE
+        setFirmAndPeriod(
+          `
+            IF (
+              SELECT
+                1
+              FROM
+                Tbl_WB_{FFF}_{DD}_PlanOrders
+              WHERE
                 [plan]=${plan.id} AND
                 [order]=${order.id}
-        `
+            ) IS NULL
+              INSERT INTO
+                Tbl_WB_{FFF}_{DD}_PlanOrders
+                (
+                  [plan],
+                  [order],
+                  amount,
+                  bundleWeight,
+                  bundleCount,
+                  marked
+                )
+                VALUES (
+                  ${plan.id},
+                  ${order.id},
+                  ${order.remAmount || 0},
+                  ${order.bundleWeight},                
+                  ${order.bundleCount},                 
+                  0
+                )
+            ELSE
+              UPDATE
+                Tbl_WB_{FFF}_{DD}_PlanOrders
+              SET
+                  amount=${order.remAmount || "amount"},
+                  bundleWeight=${order.bundleWeight},
+                  bundleCount=${order.bundleCount}
+              WHERE
+                  [plan]=${plan.id} AND
+                  [order]=${order.id}
+          `
+        )
       )
       .then(respondWithResult(res))
       .catch(handleError);
@@ -156,17 +161,19 @@ export function remove(markAll: boolean = false) {
   return (req: Request, res: Response, next: Next) => {
     config.sql
       .query(
-        `
-          UPDATE
-            Tbl_WB_PlanOrders
-          SET
-            marked=1
-          WHERE            
-            [plan]=${req.params.planId} AND (
-              '${markAll.toString()}'='true' OR
-              [order]=${req.params.orderId || 0}
-            )
-        `
+        setFirmAndPeriod(
+          `
+            UPDATE
+              Tbl_WB_${config.erpFirmNr}_${config.erpPeriodNr}_PlanOrders
+            SET
+              marked=1
+            WHERE            
+              [plan]=${req.params.planId} AND (
+                '${markAll.toString()}'='true' OR
+                [order]=${req.params.orderId || 0}
+              )
+          `
+        )
       )
       .then(respondWithResult(res))
       .catch(handleError);
