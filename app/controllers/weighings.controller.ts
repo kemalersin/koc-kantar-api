@@ -34,7 +34,7 @@ const baseFields = `
     Weighing.firstWeight AS firstWeight,
     Weighing.secondWeight AS secondWeight,
     Weighing.notes AS notes,
-    Weighing.syncRef AS syncRef,    
+    ISNULL(Weighing.syncRef, 0) AS syncRef,    
     ISNULL(
       Weighing.secondWeightDate,
       Weighing.firstWeightDate

@@ -1,8 +1,11 @@
 import moment from "moment";
+import async from "async";
+import i18n from "i18n";
 import restifyErrors from "restify-errors";
 import { Request, Response, Next } from "restify";
 
 import config from "../config";
+import { PlanType } from "../constants";
 import { setFirmAndPeriod } from "../helpers";
 
 const got = require("got");
@@ -21,7 +24,7 @@ export function init(undo: boolean = false) {
         `
       )
     );
-    
+
     undo ? res.send() : next();
   };
 }
@@ -57,6 +60,10 @@ export function insert() {
         )
       )
     ).recordset[0];
+
+    if (!order) {
+      next(new restifyErrors.NotFoundError());
+    }
 
     const vehicleEntrance: any = (
       await config.sql.query(
@@ -104,105 +111,216 @@ export function insert() {
         )
       ).recordset[0];
 
-      return `${prefix}${
-        fiche ? ("000000000" + fiche.NR).slice(-9) : "000000001"
-      }`;
+      return `${prefix}${fiche ? ("000000000" + fiche.NR).slice(-9) : "000000001"}`;
     };
 
-    if (order) {
-      const date = new Date();
+    const planOrders = (await config.sql.query(
+      setFirmAndPeriod(
+        `
+          SELECT
+            PlanOrders.*
+          FROM
+            Tbl_WB_{FFF}_{DD}_PlanOrders AS PlanOrders,
+            Tbl_WB_{FFF}_{DD}_Plans AS Plans,
+            Tbl_WB_{FFF}_{DD}_Weighings AS Weighings
+          WHERE
+            PlanOrders.[plan]=Plans.id AND
+            Plans.id=Weighings.[plan] AND
+            Weighings.id=${req.params.id}
+        `
+      )
+    )).recordset;
 
-      var body: any = {
-        DataObjectParameter: {
-          FillAccCodesOnPreSave: true,
-        },
-      };
+    const date = new Date();
 
-      body.DATE = moment(date).format("DD.MM.YYYY");
+    var body: any = {
+      DataObjectParameter: {
+        FillAccCodesOnPreSave: true,
+      },
+    };
 
-      body.TIME =
-        date.getMilliseconds() +
-        256 * date.getSeconds() +
-        65536 * date.getMinutes() +
-        16777216 * date.getHours();
+    body.DATE = moment(date).format("DD.MM.YYYY");
 
-      body.DOC_DATE = body.DATE;
-      body.DOC_TIME = body.TIME;
+    body.TIME =
+      date.getMilliseconds() +
+      256 * date.getSeconds() +
+      65536 * date.getMinutes() +
+      16777216 * date.getHours();
 
-      body.SHIP_DATE = body.DATE;
-      body.SHIP_TIME = body.TIME;
+    body.DOC_DATE = body.DATE;
+    body.DOC_TIME = body.TIME;
 
-      body.TYPE = order.TRCODE === 2 ? 1 : 8;
+    body.SHIP_DATE = body.DATE;
+    body.SHIP_TIME = body.TIME;
 
-      body.NUMBER = await getFicheNr(body.TYPE, vehicleEntrance.fichePrefix);
+    body.TYPE = order.TRCODE === 2 ? 1 : 8;
 
-      body.ARP_CODE = order.CLCODE;
+    body.NUMBER = await getFicheNr(body.TYPE, vehicleEntrance.fichePrefix);
 
-      body.AUXIL_CODE = order.SPECODE;
+    body.ARP_CODE = order.CLCODE;
 
-      body.SOURCE_WH = order.SOURCEINDEX;
-      body.SOURCE_COST_GRP = order.SOURCECOSTGRP;
+    body.AUXIL_CODE = order.SPECODE;
 
-      body.VATEXCEPT_CODE = order.VATEXCEPTCODE;
-      body.VATEXCEPT_REASON = order.VATEXCEPTREASON;
+    body.SOURCE_WH = order.SOURCEINDEX;
+    body.SOURCE_COST_GRP = order.SOURCECOSTGRP;
 
-      body.CURRSEL_TOTALS = order.GENEXCTYP;
-      body.CURRSEL_DETAILS = order.LINEEXCTYP;
-      body.CURR_TRANSACTION = order.TRCURR;
+    body.FACTORY = order.FACTORYNR;
+    body.DIVISION = order.BRANCH;
+    body.DEPARTMENT = order.DEPARTMENT;
 
-      body.DEDUCTIONPART1 = 2;
-      body.DEDUCTIONPART2 = 3;
+    body.VATEXCEPT_CODE = order.VATEXCEPTCODE;
+    body.VATEXCEPT_REASON = order.VATEXCEPTREASON;
 
-      body.DISP_STATUS = 1;
+    body.CURRSEL_TOTALS = order.GENEXCTYP;
+    body.CURRSEL_DETAILS = order.LINEEXCTYP;
 
-      body.EDESPATCH = 1;
-      body.EINVOICE = 1;
-      body.EINVOICE_PROFILEID = 1;
+    body.CURR_TRANSACTION = order.TRCURR;
+    body.TC_RATE = order.TRRATE;
 
-      body.EINVOICE_DRIVERNAME1 = vehicleEntrance.driverName
-        .split(" ")
-        .slice(0, -1)
-        .join(" ");
-      body.EINVOICE_DRIVERSURNAME1 = vehicleEntrance.driverName
-        .split(" ")
-        .slice(-1)
-        .join(" ");
+    body.DEDUCTIONPART1 = order.DEDUCTIONPART1;
+    body.DEDUCTIONPART2 = order.DEDUCTIONPART2;
 
-      body.EINVOICE_DRIVERTCKNO1 = vehicleEntrance.driverTckNr;
-      body.EINVOICE_PLATENUM1 = vehicleEntrance.plateNr;
-      body.EINVOICE_CHASSISNUM1 = vehicleEntrance.trailerNr;
-    }
+    body.DISP_STATUS = 1;
 
-    try {
-      const data = await got.post(
-        `${config.erpServiceUrl}/api/v1/salesDispatches`,
-        {
-          responseType: "json",
-          headers: {
-            Authorization: "Bearer " + config.erpAccessToken,
-          },
-          json: body,
-        }
-      );
+    body.EDESPATCH = 1;
+    body.EINVOICE = 1;
+    body.EINVOICE_PROFILEID = 1;
 
-      await config.sql.query(
-        setFirmAndPeriod(
+    body.EINVOICE_DRIVERNAME1 = vehicleEntrance.driverName
+      .split(" ")
+      .slice(0, -1)
+      .join(" ");
+    body.EINVOICE_DRIVERSURNAME1 = vehicleEntrance.driverName
+      .split(" ")
+      .slice(-1)
+      .join(" ");
+
+    body.EINVOICE_DRIVERTCKNO1 = vehicleEntrance.driverTckNr;
+    body.EINVOICE_PLATENUM1 = vehicleEntrance.plateNr;
+    body.EINVOICE_CHASSISNUM1 = vehicleEntrance.trailerNr;
+
+    var items: any = [];
+
+    async.eachSeries(
+      planOrders,
+      (planOrder: any, cb: Function) => {
+        config.sql.query(
+          setFirmAndPeriod(
+            `
+            SELECT
+              OLN.*,
+              ITM.CODE AS ITEMCODE,
+              USL.CODE AS UNITCODE
+            FROM
+              LG_{FFF}_ITEMS AS ITM,
+              LG_{FFF}_UNITSETL AS USL,
+              LG_{FFF}_{DD}_ORFLINE AS OLN
+            WHERE
+              ITM.LOGICALREF=OLN.STOCKREF AND
+              USL.LOGICALREF=OLN.UOMREF AND
+              OLN.LOGICALREF=${planOrder.order}
           `
-                    UPDATE
-                        Tbl_WB_{FFF}_{DD}_Weighings
-                    SET
-                        syncRef=${data.body ? data.body.INTERNAL_REFERENCE : 0}
-                    WHERE
-                        id=${req.params.id}
-                `
-        )
-      );
+          )
+        ).then((order: any) => {
+          const line = order.recordset[0];
 
-      res.json(data.body);
-    } catch (e) {
-      next(new restifyErrors.InternalServerError(e));
-    }
-  };
+          items.push({
+            TYPE: 0,
+            MASTER_CODE: line.ITEMCODE,
+            ORDER_REFERENCE: line.LOGICALREF,
+            SOURCEINDEX: line.SOURCEINDEX,
+            SOURCECOSTGRP: line.SOURCECOSTGRP,
+            QUANTITY: planOrder.amount / (line.UINFO2 / line.UINFO1),
+            PRICE: line.PRICE,
+            CURR_TRANSACTION: line.TRCURR,
+            TC_XRATE: line.TRRATE,
+            UNIT_CODE: line.UNITCODE,
+            UNIT_CONV1: line.UINFO1,
+            UNIT_CONV2: line.UINFO2,
+            VAT_RATE: line.VAT,
+            VATEXCEPT_CODE: line.VATEXCEPTCODE,
+            VATEXCEPT_REASON: line.VATEXCEPTREASON
+          });
+
+          cb();
+        })
+      }, async () => {
+        const dispatchObject = body.TYPE === 1 ? "purchaseDispatches" : "salesDispatches";
+
+        body.TRANSACTIONS = { items };
+
+        try {
+          const data = await got.post(
+            `${config.erpServiceUrl}/api/v1/${dispatchObject}`,
+            {
+              responseType: "json",
+              headers: {
+                Authorization: "Bearer " + config.erpAccessToken,
+              },
+              json: body,
+            }
+          );
+
+          await config.sql.query(
+            setFirmAndPeriod(
+              `
+                      UPDATE
+                          Tbl_WB_{FFF}_{DD}_Weighings
+                      SET
+                          syncRef=${data.body ? data.body.INTERNAL_REFERENCE : 0}
+                      WHERE
+                          id=${req.params.id}
+                  `
+            )
+          );
+
+          if (body.TYPE === 8) {
+            await config.sql.query(
+              setFirmAndPeriod(
+                `
+                INSERT INTO
+                  LG_XT1110{DD}_{FFF}
+                  (
+                    PARLOGREF,
+                    A_LOG,
+                    A_BAGA,
+                    A_BAGS,
+                    A_CBKS,
+                    A_RNK,
+                    A_JUT,
+                    A_TAKOZ
+                  )
+                  SELECT
+                    STL.LOGICALREF,
+                    0,
+                    PlanOrders.bundleWeight,
+                    ROUND(PlanOrders.bundleCount, 0),
+                    0,
+                    '',
+                    '',
+                    ''
+                  FROM
+                    Tbl_WB_{FFF}_{DD}_PlanOrders AS PlanOrders,
+                    Tbl_WB_{FFF}_{DD}_Plans AS Plans,
+                    LG_{FFF}_{DD}_STLINE AS STL,
+                    LG_{FFF}_{DD}_STFICHE AS STF
+                  WHERE
+                    STL.ORDTRANSREF=PlanOrders.[order] AND
+                    STL.STFICHEREF=STF.LOGICALREF AND
+                    STF.FICHENO='${body.NUMBER}' AND 
+                    PlanOrders.[plan]=Plans.id AND
+                    Plans.planType=${PlanType.Sales}               
+              `
+              )
+            );
+          }
+
+          res.json(data.body);
+        } catch (e) {
+          next(new restifyErrors.InternalServerError(e));
+        }
+      });
+  }
 }
 
 export function remove() {
@@ -227,7 +345,7 @@ export function remove() {
         setFirmAndPeriod(
           `
                       SELECT
-                          1
+                          EDESPSTATUS
                       FROM
                           LG_{FFF}_{DD}_STFICHE
                       WHERE
@@ -235,10 +353,15 @@ export function remove() {
                   `
         )
       )
-    ).recordset;
+    ).recordset[0];
 
     try {
-      if (dispatch[0]) {
+      if (dispatch) {
+        if (dispatch.EDESPSTATUS === 2 || dispatch.EDESPSTATUS === 3) {
+          next(new restifyErrors.BadRequestError(i18n.__("dispatchRemoveError")));
+          return;
+        }
+
         await got.delete(
           `${config.erpServiceUrl}/api/v1/salesDispatches/${weighing.syncRef}`,
           {

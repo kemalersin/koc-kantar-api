@@ -25,6 +25,7 @@
 	"documentInUse": "%s kullanılıyor.",
 	"notFound": "%s bulunamadı.",	
 	"erpError": "ERP bağlantısında sorun var.",
+	"dispatchRemoveError": "Onaylanan ya da paketlenen irsaliyeler geri alınamaz.",
 	"ref": "ref",
 	"Order": "Order",
 	"item": "item"

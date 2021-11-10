@@ -376,7 +376,7 @@ export function deleteRecord(
     const _delete = () => {
       const id = req.params.id;
       config.sql
-        .query(`DELETE ${table} WHERE ${idField}='${id}'`)
+        .query(`DELETE ${setFirmAndPeriod(table)} WHERE ${idField}='${id}'`)
         .then(() => res.send())
         .catch((error) => next(new restifyErrors.InternalServerError(error)));
     };

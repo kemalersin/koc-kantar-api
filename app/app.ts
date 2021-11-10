@@ -14,6 +14,7 @@ import corsMiddleware from "restify-cors-middleware";
 dotenv.config();
 
 import config from "./config";
+import User from "./models/user.model";
 import { checkErpDatabase } from "./helpers";
 
 const xss = require("xss-clean");
@@ -94,6 +95,16 @@ server.listen(config.port, () =>
 );
 
 io.on("connection", (socket: any) => {
+  socket.on("joinUser", function (user: User) {
+    if (user && user.role) {
+      socket.join(user.role);
+    }
+  }); 
+  
+  socket.on("leaveUser", function (user: User) {
+    socket.leave(user.role);
+  });   
+
   socket.on("joinWeighbridge", function (id: number) {
     socket.join(`weighbridge_${id}`);
   });

@@ -9,6 +9,9 @@ import {
 
 import { VehicleStatus } from "../constants";
 
+import app from "../app";
+import config from "../config";
+
 const baseTable = "Tbl_WB_VehicleEntrances AS VehicleEntrance";
 
 const tables = `
@@ -37,8 +40,7 @@ const baseFields = `
     Driver.bloodType AS [driver.bloodType],
     Driver.notes AS [driver.notes],
     Weighbridge.id AS [weighbridge.id],     
-    Weighbridge.name AS [weighbridge.name],    
-    Weighbridge.tolerance AS [weighbridge.tolerance],     
+    Weighbridge.name AS [weighbridge.name],      
     Weighbridge.connectKey AS [weighbridge.connectKey],     
     ISNULL(Weighbridge.tolerance, 0) AS [weighbridge.tolerance],      
     Carrier.LOGICALREF AS [carrier.id],      
@@ -83,6 +85,40 @@ const updateFields = `
   `;
 
 const sort = { over: "VehicleEntrance.id", orderBy: "lastTransactionDate" };
+
+async function emit(req: Request, next: Next, cb: Function) {
+  const status = req.body.status;
+  const entranceDate = req.body.entranceDate;
+
+  const weighbridge = (await config.sql.query(`SELECT name FROM Tbl_WB_Weighbridges WHERE id=${req.body.weighbridge}`)).recordset[0].name;
+  const driver = (await config.sql.query(`SELECT name FROM Tbl_WB_Drivers WHERE id=${req.body.driver}`)).recordset[0].name;
+  const vehicle = (await config.sql.query(`SELECT plateNr FROM Tbl_WB_Vehicles WHERE id=${req.body.vehicle}`)).recordset[0].plateNr;
+  const carrier = (await config.sql.query(`SELECT TITLE AS name FROM L_SHPAGENT WHERE LOGICALREF=${req.body.carrier}`)).recordset[0].name;
+
+  var vehicleEntrance: any;
+  var lastTransactionDate = entranceDate;
+
+  if (req.params.id) {
+    vehicleEntrance = (await config.sql.query(`SELECT status, approveDate FROM Tbl_WB_VehicleEntrances WHERE id=${req.params.id}`)).recordset[0];
+  }
+
+  if (vehicleEntrance && vehicleEntrance.approveDate) {
+    lastTransactionDate = vehicleEntrance.approveDate;
+  }
+
+  if (!vehicleEntrance || (vehicleEntrance.status !== status && vehicleEntrance.status !== VehicleStatus.Used)) {
+    app.io.sockets
+      .in("admin")
+      .in("planner")
+      .in("weigher")
+      .emit("vehicleEntrance", {
+        user: req.user.username,
+        status, lastTransactionDate, weighbridge, driver, vehicle, carrier
+      });
+  }
+
+  cb();
+}
 
 export function query() {
   return getRecords(
@@ -175,11 +211,11 @@ export function getByVehicle() {
 }
 
 export function insert() {
-  return createRecord(updateTable, updateFields);
+  return createRecord(updateTable, updateFields, "", emit);
 }
 
 export function update() {
-  return updateRecord(updateTable, updateFields);
+  return updateRecord(updateTable, updateFields, emit);
 }
 
 export function remove() {
