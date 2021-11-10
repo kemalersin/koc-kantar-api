@@ -153,6 +153,8 @@ export function insert() {
       body.DEDUCTIONPART1 = 2;
       body.DEDUCTIONPART2 = 3;
 
+      body.DISP_STATUS = 1;
+
       body.EDESPATCH = 1;
       body.EINVOICE = 1;
       body.EINVOICE_PROFILEID = 1;
