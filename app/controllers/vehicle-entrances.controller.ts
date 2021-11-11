@@ -14,12 +14,28 @@ import config from "../config";
 
 const baseTable = "Tbl_WB_VehicleEntrances AS VehicleEntrance";
 
-const tables = `
+const tablesByEntrance = `
   ${baseTable},
   L_SHPAGENT AS Carrier,
   Tbl_WB_Vehicles AS Vehicle,
   Tbl_WB_Drivers AS Driver,
   Tbl_WB_Weighbridges AS Weighbridge
+`;
+
+const tablesByDriver = `
+  Tbl_WB_Drivers AS Driver
+    LEFT OUTER JOIN ${baseTable} ON VehicleEntrance.driver=Driver.id
+    LEFT OUTER JOIN L_SHPAGENT AS Carrier ON Carrier.LOGICALREF=VehicleEntrance.carrier
+    LEFT OUTER JOIN Tbl_WB_Vehicles AS Vehicle ON Vehicle.id=VehicleEntrance.vehicle
+    LEFT OUTER JOIN Tbl_WB_Weighbridges AS Weighbridge ON Weighbridge.id=VehicleEntrance.weighbridge
+`;
+
+const tablesByVehicle = `
+  Tbl_WB_Vehicles AS Vehicle
+    LEFT OUTER JOIN ${baseTable} ON VehicleEntrance.vehicle=Vehicle.id
+    LEFT OUTER JOIN L_SHPAGENT AS Carrier ON Carrier.LOGICALREF=VehicleEntrance.carrier
+    LEFT OUTER JOIN Tbl_WB_Drivers AS Driver ON Driver.id=VehicleEntrance.driver
+    LEFT OUTER JOIN Tbl_WB_Weighbridges AS Weighbridge ON Weighbridge.id=VehicleEntrance.weighbridge
 `;
 
 const baseFields = `
@@ -88,32 +104,125 @@ const sort = { over: "VehicleEntrance.id", orderBy: "lastTransactionDate" };
 
 async function emit(req: Request, next: Next, cb: Function) {
   const status = req.body.status;
-  const entranceDate = req.body.entranceDate;
 
-  const weighbridge = (await config.sql.query(`SELECT name FROM Tbl_WB_Weighbridges WHERE id=${req.body.weighbridge}`)).recordset[0].name;
-  const driver = (await config.sql.query(`SELECT name FROM Tbl_WB_Drivers WHERE id=${req.body.driver}`)).recordset[0].name;
-  const vehicle = (await config.sql.query(`SELECT plateNr FROM Tbl_WB_Vehicles WHERE id=${req.body.vehicle}`)).recordset[0].plateNr;
-  const carrier = (await config.sql.query(`SELECT TITLE AS name FROM L_SHPAGENT WHERE LOGICALREF=${req.body.carrier}`)).recordset[0].name;
-
-  var vehicleEntrance: any;
-  var lastTransactionDate = entranceDate;
+  var vehicleEntrance,
+    lastTransactionDate,
+    weighbridge,
+    driver,
+    vehicle,
+    carrier;
 
   if (req.params.id) {
-    vehicleEntrance = (await config.sql.query(`SELECT status, approveDate FROM Tbl_WB_VehicleEntrances WHERE id=${req.params.id}`)).recordset[0];
+    vehicleEntrance = (
+      await config.sql.query(
+        `
+        SELECT                    
+          weighbridges.name AS weighbridge,
+          drivers.name AS driver,
+          vehicles.plateNr AS vehicle,
+          carriers.name AS carrier,
+          (
+            CASE STATUS
+              WHEN ${VehicleStatus.Pending} THEN entrances.entranceDate
+              ELSE entrances.approveDate
+            END
+          ) AS lastTransactionDate
+        FROM
+          Tbl_WB_VehicleEntrances AS entrances,
+          Tbl_WB_Weighbridges AS weighbridges,
+          Tbl_WB_Drivers AS drivers,
+          Tbl_WB_Vehicles AS vehicles,
+          L_SHPAGENT AS carriers
+        WHERE
+          entrances.id=${req.params.id} AND
+          weighbridges.id=entrances.weighbridge AND
+          drivers.id=entrances.id AND
+          vehicles.id=entrances.id AND
+          carriers.LOGICALREF=entrances.carrier
+      `
+      )
+    ).recordset[0];
+
+    weighbridge = vehicleEntrance.weighbridge;
+    driver = vehicleEntrance.driver;
+    vehicle = vehicleEntrance.vehicle;
+    carrier = vehicleEntrance.carrier;
+
+    lastTransactionDate = vehicleEntrance.lastTransactionDate;
+  } else {
+    lastTransactionDate = req.body.entranceDate;
+
+    weighbridge = (
+      await config.sql.query(
+        `
+          SELECT
+            name
+          FROM
+            Tbl_WB_Weighbridges
+          WHERE
+            id=${req.body.weighbridge}
+        `
+      )
+    ).recordset[0].name;
+
+    driver = (
+      await config.sql.query(
+        `
+          SELECT
+            name
+          FROM
+            Tbl_WB_Drivers
+          WHERE
+            id=${req.body.driver}
+        `
+      )
+    ).recordset[0].name;
+
+    vehicle = (
+      await config.sql.query(
+        `
+          SELECT
+            plateNr
+          FROM
+            Tbl_WB_Vehicles
+          WHERE
+            id=${req.body.vehicle}
+        `
+      )
+    ).recordset[0].plateNr;
+    carrier = (
+      await config.sql.query(
+        `
+          SELECT
+            TITLE AS name
+          FROM
+            L_SHPAGENT
+          WHERE
+            LOGICALREF=${req.body.carrier}
+        `
+      )
+    ).recordset[0].name;
   }
 
-  if (vehicleEntrance && vehicleEntrance.approveDate) {
-    lastTransactionDate = vehicleEntrance.approveDate;
-  }
-
-  if (!vehicleEntrance || (vehicleEntrance.status !== status && vehicleEntrance.status !== VehicleStatus.Used)) {
+  if (
+    !vehicleEntrance ||
+    !(
+      vehicleEntrance.status === status ||
+      vehicleEntrance.status === VehicleStatus.Used
+    )
+  ) {
     app.io.sockets
       .in("admin")
       .in("planner")
       .in("weigher")
       .emit("vehicleEntrance", {
         user: req.user.username,
-        status, lastTransactionDate, weighbridge, driver, vehicle, carrier
+        status,
+        lastTransactionDate,
+        weighbridge,
+        driver,
+        vehicle,
+        carrier,
       });
   }
 
@@ -121,16 +230,11 @@ async function emit(req: Request, next: Next, cb: Function) {
 }
 
 export function query() {
-  return getRecords(
-    baseTable,
-    tables,
-    baseFields,
-    sort,
-    (req: Request) => {
-      var filter = condition;
+  return getRecords(baseTable, tablesByEntrance, baseFields, sort, (req: Request) => {
+    var filter = condition;
 
-      if (req.query.notUsed === "true") {
-        filter = `
+    if (req.query.notUsed === "true") {
+      filter = `
           ${filter} AND (
             (
               SELECT
@@ -142,10 +246,10 @@ export function query() {
             ) IS NULL
           )
         `;
-      }
+    }
 
-      if (req.query.q) {
-        filter = `
+    if (req.query.q) {
+      filter = `
             ${filter} AND (
                 Carrier.TITLE LIKE '%${req.query.q}%' OR
                 Vehicle.plateNr LIKE '%${req.query.q}%' OR
@@ -154,17 +258,16 @@ export function query() {
                 Driver.tckNr LIKE '%${req.query.q}%'             
             )
         `;
-      }
-
-      return filter;
     }
-  );
+
+    return filter;
+  });
 }
 
 export function detail() {
   return getRecords(
     baseTable,
-    tables,
+    tablesByEntrance,
     baseFields,
     { over: "VehicleEntrance.id", orderBy: "id" },
     (req: Request) => {
@@ -181,17 +284,17 @@ export function init() {
     }
 
     next();
-  }
+  };
 }
 
 export function getByDriver() {
   return getRecords(
     baseTable,
-    tables,
+    tablesByDriver,
     baseFields,
     sort,
     (req: Request) => {
-      return `${condition} AND Driver.${req.query.field}='${req.query.value}'`;
+      return `Driver.${req.query.field}='${req.query.value}'`;
     },
     true
   );
@@ -200,7 +303,7 @@ export function getByDriver() {
 export function getByVehicle() {
   return getRecords(
     baseTable,
-    tables,
+    tablesByVehicle,
     baseFields,
     { over: "VehicleEntrance.id", orderBy: "lastTransactionDate" },
     (req: Request) => {
