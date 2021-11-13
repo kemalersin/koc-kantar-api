@@ -136,8 +136,8 @@ async function emit(req: Request, next: Next, cb: Function) {
         WHERE
           entrances.id=${req.params.id} AND
           weighbridges.id=entrances.weighbridge AND
-          drivers.id=entrances.id AND
-          vehicles.id=entrances.id AND
+          drivers.id=entrances.driver AND
+          vehicles.id=entrances.vehicle AND
           carriers.LOGICALREF=entrances.carrier
       `
       )

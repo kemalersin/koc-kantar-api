@@ -340,6 +340,10 @@ export function remove() {
       )
     ).recordset[0];
 
+    if (weighing.syncRef === -1) {
+      return next();
+    }
+
     const dispatch = (
       await config.sql.query(
         setFirmAndPeriod(
