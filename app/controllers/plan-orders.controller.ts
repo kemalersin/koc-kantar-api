@@ -23,16 +23,31 @@ const fields = `
   ITM.NAME AS [item.name],  
   PlanOrder.amount AS remAmount,  
   (OLN.AMOUNT - OLN.SHIPPEDAMOUNT)*OLN.UINFO2/OLN.UINFO1 AS amount,
-  (OLN.SHIPPEDAMOUNT * OLN.UINFO2/OLN.UINFO1) AS shippedAmount
+  (OLN.SHIPPEDAMOUNT * OLN.UINFO2/OLN.UINFO1) AS shippedAmount,
+  XT.A_LOT AS lot
 `;
 
 const fieldsForPlan = `
-  ISNULL(XT.A_BAGA, 0) AS bundleWeight,
-  [planOrder].amount / (
-    CASE ISNULL(XT.A_BAGA, 1)
-      WHEN 0 THEN 1
-      ELSE XT.A_BAGA
-    END
+  (
+    CASE WHEN
+      ISNULL([planOrder].bundleCount, 0)=0 THEN
+        ISNULL(XT.A_BAGA, 0)
+      ELSE
+        [planOrder].bundleWeight
+    END  
+  ) AS bundleWeight,
+  (
+    CASE WHEN
+      ISNULL([planOrder].bundleCount, 0)=0 THEN
+        [planOrder].amount / (
+          CASE ISNULL(XT.A_BAGA, 1)
+            WHEN 0 THEN 1
+            ELSE XT.A_BAGA
+          END
+        )
+      ELSE
+        [planOrder].bundleCount  
+      END  
   ) AS bundleCount
 `;
 

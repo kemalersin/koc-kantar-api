@@ -6,7 +6,7 @@ import { Request, Response, Next } from "restify";
 
 import config from "../config";
 import { PlanType } from "../constants";
-import { setFirmAndPeriod } from "../helpers";
+import { getSQLDate, setFirmAndPeriod } from "../helpers";
 
 const got = require("got");
 
@@ -133,13 +133,15 @@ export function insert() {
 
     const date = new Date();
 
+    const isPurchase = order.TRCODE === 2;
+
     var body: any = {
       DataObjectParameter: {
         FillAccCodesOnPreSave: true,
       },
     };
 
-    body.DATE = moment(date).format("DD.MM.YYYY");
+    body.DATE = moment(date).format("MM.DD.YYYY");
 
     body.TIME =
       date.getMilliseconds() +
@@ -150,12 +152,14 @@ export function insert() {
     body.DOC_DATE = body.DATE;
     body.DOC_TIME = body.TIME;
 
+    body.DOC_NUMBER = req.body.doCode;
+
     body.SHIP_DATE = body.DATE;
     body.SHIP_TIME = body.TIME;
 
-    body.TYPE = order.TRCODE === 2 ? 1 : 8;
+    body.TYPE = isPurchase ? 1 : 8;
 
-    body.NUMBER = await getFicheNr(body.TYPE, vehicleEntrance.fichePrefix);
+    body.NUMBER = await getFicheNr(body.TYPE, isPurchase ? "" : vehicleEntrance.fichePrefix);
 
     body.ARP_CODE = order.CLCODE;
 
@@ -182,22 +186,24 @@ export function insert() {
 
     body.DISP_STATUS = 1;
 
-    body.EDESPATCH = 1;
-    body.EINVOICE = 1;
-    body.EINVOICE_PROFILEID = 1;
+    if (!isPurchase) {
+      body.EDESPATCH = 1;
+      body.EINVOICE = 1;
+      body.EINVOICE_PROFILEID = 1;
 
-    body.EINVOICE_DRIVERNAME1 = vehicleEntrance.driverName
-      .split(" ")
-      .slice(0, -1)
-      .join(" ");
-    body.EINVOICE_DRIVERSURNAME1 = vehicleEntrance.driverName
-      .split(" ")
-      .slice(-1)
-      .join(" ");
+      body.EINVOICE_DRIVERNAME1 = vehicleEntrance.driverName
+        .split(" ")
+        .slice(0, -1)
+        .join(" ");
+      body.EINVOICE_DRIVERSURNAME1 = vehicleEntrance.driverName
+        .split(" ")
+        .slice(-1)
+        .join(" ");
 
-    body.EINVOICE_DRIVERTCKNO1 = vehicleEntrance.driverTckNr;
-    body.EINVOICE_PLATENUM1 = vehicleEntrance.plateNr;
-    body.EINVOICE_CHASSISNUM1 = vehicleEntrance.trailerNr;
+      body.EINVOICE_DRIVERTCKNO1 = vehicleEntrance.driverTckNr;
+      body.EINVOICE_PLATENUM1 = vehicleEntrance.plateNr;
+      body.EINVOICE_CHASSISNUM1 = vehicleEntrance.trailerNr;
+    }
 
     var items: any = [];
 
@@ -274,10 +280,47 @@ export function insert() {
             )
           );
 
-          if (body.TYPE === 8) {
+          if (!isPurchase) {
             await config.sql.query(
               setFirmAndPeriod(
                 `
+                  INSERT INTO
+                    LG_XT1150{DD}_{FFF}
+                    (
+                      PARLOGREF,
+                      LIMAN,
+                      TASIYICI
+                    )
+                    SELECT
+                      STF.LOGICALREF,
+                      '${req.body.port || ""}',
+                      ${isPurchase ? "Drivers.name + ' (' + Vehicles.plateNr + ')'" : "Carriers.TITLE"}
+                    FROM
+                      LG_{FFF}_{DD}_STFICHE AS STF,
+                      Tbl_WB_{FFF}_{DD}_Weighings AS Weighings
+                      LEFT OUTER JOIN
+                        Tbl_WB_VehicleEntrances AS VehicleEntrances
+                          ON VehicleEntrances.id=Weighings.vehicleEntrance                      
+                      LEFT OUTER JOIN
+                        L_SHPAGENT AS Carriers
+                          ON Carriers.LOGICALREF=VehicleEntrances.carrier    
+                      LEFT OUTER JOIN
+                        Tbl_WB_Drivers AS Drivers ON
+                          Drivers.id=VehicleEntrances.driver
+                      LEFT OUTER JOIN
+                        Tbl_WB_Vehicles AS Vehicles ON
+                          Vehicles.id=VehicleEntrances.vehicle                                           
+                    WHERE
+                      STF.FICHENO='${body.NUMBER}' AND
+                      Weighings.id=${req.params.id}
+                `
+              )
+            )
+          }
+
+          await config.sql.query(
+            setFirmAndPeriod(
+              `
                 INSERT INTO
                   LG_XT1110{DD}_{FFF}
                   (
@@ -285,6 +328,7 @@ export function insert() {
                     A_LOG,
                     A_BAGA,
                     A_BAGS,
+                    A_LOT,
                     A_CBKS,
                     A_RNK,
                     A_JUT,
@@ -295,15 +339,19 @@ export function insert() {
                     0,
                     PlanOrders.bundleWeight,
                     ROUND(PlanOrders.bundleCount, 0),
-                    0,
-                    '',
-                    '',
-                    ''
+                    ISNULL(XT.A_LOT, ''),
+                    ISNULL(XT.A_CBKS, 0),
+                    ISNULL(XT.A_RNK, ''),
+                    ISNULL(XT.A_JUT, ''),
+                    ISNULL(XT.A_TAKOZ, '')
                   FROM
-                    Tbl_WB_{FFF}_{DD}_PlanOrders AS PlanOrders,
-                    Tbl_WB_{FFF}_{DD}_Plans AS Plans,
                     LG_{FFF}_{DD}_STLINE AS STL,
-                    LG_{FFF}_{DD}_STFICHE AS STF
+                    LG_{FFF}_{DD}_STFICHE AS STF,
+                    Tbl_WB_{FFF}_{DD}_Plans AS Plans,                    
+                    Tbl_WB_{FFF}_{DD}_PlanOrders AS PlanOrders
+                    LEFT OUTER JOIN
+                      LG_XT1070{DD}_{FFF} AS XT
+                        ON XT.PARLOGREF=PlanOrders.[order]
                   WHERE
                     STL.ORDTRANSREF=PlanOrders.[order] AND
                     STL.STFICHEREF=STF.LOGICALREF AND
@@ -311,9 +359,8 @@ export function insert() {
                     PlanOrders.[plan]=Plans.id AND
                     Plans.planType=${PlanType.Sales}               
               `
-              )
-            );
-          }
+            )
+          );
 
           res.json(data.body);
         } catch (e) {
@@ -349,6 +396,7 @@ export function remove() {
         setFirmAndPeriod(
           `
                       SELECT
+                          TRCODE,
                           EDESPSTATUS
                       FROM
                           LG_{FFF}_{DD}_STFICHE
@@ -367,7 +415,7 @@ export function remove() {
         }
 
         await got.delete(
-          `${config.erpServiceUrl}/api/v1/salesDispatches/${weighing.syncRef}`,
+          `${config.erpServiceUrl}/api/v1/${dispatch.TRCODE === 1 ? "purchaseDispatches" : "salesDispatches"}/${weighing.syncRef}`,
           {
             headers: {
               Authorization: "Bearer " + config.erpAccessToken,

@@ -14,6 +14,7 @@ export default interface IOrder {
     total: number;
     bundleWeight: number;
     bundleCount: number;
+    lot: string;
     cancelled: boolean;
     closed: boolean;   
   }

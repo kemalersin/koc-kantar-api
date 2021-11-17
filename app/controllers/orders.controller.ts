@@ -59,7 +59,8 @@ const fields = `
       WHEN 0 THEN 1
       ELSE XT.A_BAGA
     END
-  ) AS bundleCount
+  ) AS bundleCount,
+  XT.A_LOT AS lot
 `;
 
 const condition = `
@@ -89,7 +90,8 @@ export function query() {
         (
             ORF.FICHENO LIKE '%${req.query.q}%' OR
             ITM.CODE LIKE '%${req.query.q}%' OR
-            ITM.NAME LIKE '%${req.query.q}%'       
+            ITM.NAME LIKE '%${req.query.q}%' OR
+            XT.A_LOT LIKE '%${req.query.q}%'      
         ) AND          
         ${filter}
       `;

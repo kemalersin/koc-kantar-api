@@ -4,6 +4,7 @@ export default interface IPlanOrder {
     id: number;
     orderNr: string;
     item: Item;   
+    lot: string;
     remAmount: number;
     orderAmount: number;
     bundleWeight: number;
