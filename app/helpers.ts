@@ -9,6 +9,7 @@ import { Request, Response, Next } from "restify";
 import restifyErrors from "restify-errors";
 
 import config from "./config";
+import { LogOperationType } from "./constants";
 
 export function getSQLDate(date: Date, short: boolean = true) {
   var formatStr = short ? "YYYY-MM-DD 00:00:00.000" : "YYYY-MM-DD HH:mm:ss.SSS";
@@ -98,6 +99,55 @@ export function setUser() {
     set(req.body, "user", get(req, "user"));
     next();
   };
+}
+
+export async function setLog(tableName: string, record: number, req: Request, operation: number, notes: string = "") {
+  if (["Tbl_WB_Drivers", "Tbl_WB_Vehicles"].indexOf(tableName) !== -1) {
+    return;
+  }
+
+  const user = get(req, "user.id");
+  const weighingsTableName = setFirmAndPeriod("Tbl_WB_{FFF}_{DD}_Weighings");
+
+  if (tableName === weighingsTableName && !notes) {
+    const weighing = (await config.sql.query(
+      `
+        SELECT
+          secondWeight
+        FROM
+          ${weighingsTableName}
+        WHERE
+          id=${record}
+      `
+    )).recordset[0];
+
+    notes = weighing.secondWeight ? "2. Tartım" : "1. Tartım";
+    notes = `${notes} (${get(req, "manual") ? "Elle" : "Otomatik"})`
+  }
+
+  config.sql
+    .query(
+      `
+        INSERT INTO
+          Tbl_WB_Logs
+          (
+            tableName,
+            record,
+            [user],
+            operation,
+            notes,
+            date
+          )
+          VALUES (
+            '${tableName}',
+            ${record},
+            ${user},
+            ${operation},
+            '${notes}',
+            GETDATE()
+          )
+      `
+    )
 }
 
 export function convertRefs(refFields: string[]) {
@@ -214,7 +264,8 @@ export function getRecords(
   fields: string,
   baseSort: any,
   filter: Function,
-  single?: boolean
+  single?: boolean,
+  createLog?: boolean
 ) {
   return async (req: Request, res: Response, next: Next) => {
     const sort = req.query.sort || baseSort.orderBy;
@@ -270,6 +321,10 @@ export function getRecords(
       []
     );
 
+    if (single && createLog) {
+      setLog(baseTable, get(recordset[0], "id"), req, LogOperationType.Create);
+    }
+
     res.setHeader("X-Total-Count", totalCount);
     res.json(single ? recordset[0] : recordset);
   };
@@ -279,7 +334,8 @@ export function getRecord(
   table: string,
   fields: string,
   idField: string = "id",
-  idValue?: string
+  idValue?: string,
+  createLog?: boolean
 ) {
   return getRecords(
     table,
@@ -289,7 +345,8 @@ export function getRecord(
     (req: Request) => {
       return `${idField}='${idValue || req.params.id}'`;
     },
-    true
+    true,
+    createLog
   );
 }
 
@@ -314,7 +371,7 @@ export function createRecord(
         .query(`INSERT INTO ${table} (${fieldList}) VALUES(${valueList})`)
         .then(() =>
           uniqueField
-            ? getRecord(table, fields, uniqueField, uniqueValue)(req, res, next)
+            ? getRecord(table, fields, uniqueField, uniqueValue, true)(req, res, next)
             : res.send()
         )
         .catch((error) => next(new restifyErrors.InternalServerError(error)));
@@ -355,7 +412,10 @@ export function updateRecord(
               ${idField}=${id}  
           `
         )
-        .then(() => getRecord(table, fields)(req, res, next))
+        .then(() => {
+          setLog(table, req.params.id, req, LogOperationType.Update);
+          getRecord(table, fields)(req, res, next);
+        })
         .catch((error) => next(new restifyErrors.InternalServerError(error)));
     };
 
@@ -375,10 +435,13 @@ export function deleteRecord(
   return (req: Request, res: Response, next: Next) => {
     const _delete = () => {
       const id = req.params.id;
+
       config.sql
         .query(`DELETE ${setFirmAndPeriod(table)} WHERE ${idField}='${id}'`)
         .then(() => res.send())
         .catch((error) => next(new restifyErrors.InternalServerError(error)));
+
+      setLog(table, id, req, LogOperationType.Delete);
     };
 
     if (preDelete) {

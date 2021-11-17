@@ -5,8 +5,8 @@ import restifyErrors from "restify-errors";
 import { Request, Response, Next } from "restify";
 
 import config from "../config";
-import { PlanType } from "../constants";
-import { getSQLDate, setFirmAndPeriod } from "../helpers";
+import { PlanType, LogOperationType } from "../constants";
+import { setLog, setFirmAndPeriod } from "../helpers";
 
 const got = require("got");
 
@@ -23,6 +23,14 @@ export function init(undo: boolean = false) {
                 id=${req.params.id}
         `
       )
+    );
+
+    setLog(
+      setFirmAndPeriod("Tbl_WB_{FFF}_{DD}_Weighings"),
+      req.params.id,
+      req,
+      LogOperationType.Update,
+      undo ? "İrsaliye geri alındı." : "İrsaliye kaydedildi."
     );
 
     undo ? res.send() : next();

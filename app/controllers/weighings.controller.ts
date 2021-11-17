@@ -1,3 +1,4 @@
+import { set } from "lodash";
 import { Request, Response, Next } from "restify";
 
 import { updatePlanAndVehicleEntranceStatus } from "./plans.controller";
@@ -88,15 +89,18 @@ const sort = {
 
 export function beforeUpsert() {
   return (req: Request, res: Response, next: Next) => {
-    req.body["[plan]"] = req.body.plan;    
-    delete req.body.plan;   
+    req.body["[plan]"] = req.body.plan;
+    set(req, "manual", req.body.manual || false);
+
+    delete req.body.plan;
+    delete req.body.manual;
 
     if (req.params.id) {
       req.body.secondWeightDate = new Date();
       return next();
     }
-  
-    req.body.firstWeightDate = new Date();  
+
+    req.body.firstWeightDate = new Date();
 
     next();
   }

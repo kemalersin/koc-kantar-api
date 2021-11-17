@@ -21,3 +21,9 @@ export enum PlanType {
     Sales = 1,
     Purchase = 2
 }
+
+export enum LogOperationType {
+    Create = 1,
+    Update = 2,
+    Delete = 3
+}

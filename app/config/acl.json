@@ -19,6 +19,11 @@
                 "action": "allow"
             },
             {
+                "resource": "logs/:tableName/:record",
+                "methods": ["GET"],
+                "action": "allow"
+            },
+            {
                 "resource": "weighbridges",
                 "methods": ["GET"],
                 "action": "allow"
@@ -104,6 +109,11 @@
                 "action": "allow"
             },
             {
+                "resource": "weighing-fixes",
+                "methods": ["GET", "POST", "PUT"],
+                "action": "allow"
+            },
+            {
                 "resource": "sync/:id",
                 "methods": ["POST", "DELETE"],
                 "action": "allow"
@@ -120,6 +130,11 @@
             {
                 "resource": "users/:id",
                 "methods": ["PUT"],
+                "action": "allow"
+            },
+            {
+                "resource": "logs/:tableName/:record",
+                "methods": ["GET"],
                 "action": "allow"
             },
             {
@@ -197,6 +212,11 @@
                 "action": "allow"
             },
             {
+                "resource": "weighing-fixes",
+                "methods": ["GET", "POST", "PUT"],
+                "action": "allow"
+            },
+            {
                 "resource": "sync/:id",
                 "methods": ["POST", "DELETE"],
                 "action": "allow"
@@ -213,6 +233,11 @@
             {
                 "resource": "users/:id",
                 "methods": ["PUT"],
+                "action": "allow"
+            },
+            {
+                "resource": "logs/:tableName/:record",
+                "methods": ["GET"],
                 "action": "allow"
             },
             {

@@ -314,7 +314,7 @@ export function getByVehicle() {
 }
 
 export function insert() {
-  return createRecord(updateTable, updateFields, "", emit);
+  return createRecord(updateTable, updateFields, "entranceDate", emit);
 }
 
 export function update() {
