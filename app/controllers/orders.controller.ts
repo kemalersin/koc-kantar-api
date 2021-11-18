@@ -23,7 +23,7 @@ const tables = `
         JOIN Tbl_WB_{FFF}_{DD}_PlanOrders AS PO2
           ON PO2.[order]=PO1.[order] AND PO2.[plan]=PO1.[plan]
       WHERE
-        PLN.status IN (1, 2) AND (
+        PLN.status IN (1, 2, 3) AND (
           PO2.marked IS NULL OR
           PO2.marked=0
         )
@@ -50,15 +50,17 @@ const fields = `
   (
     (OLN.AMOUNT - OLN.SHIPPEDAMOUNT) * OLN.UINFO2/OLN.UINFO1
   ) - ISNULL(planOrders.amount, 0) AS remAmount, 
-  (
+  CEILING(
     (
-      (OLN.AMOUNT - OLN.SHIPPEDAMOUNT) * OLN.UINFO2/OLN.UINFO1
-    ) - ISNULL(planOrders.amount, 0)
-  ) / (
-    CASE ISNULL(XT.A_BAGA, 0)
-      WHEN 0 THEN 1
-      ELSE XT.A_BAGA
-    END
+      (
+        (OLN.AMOUNT - OLN.SHIPPEDAMOUNT) * OLN.UINFO2/OLN.UINFO1
+      ) - ISNULL(planOrders.amount, 0)
+    ) / (
+      CASE ISNULL(XT.A_BAGA, 0)
+        WHEN 0 THEN 1
+        ELSE XT.A_BAGA
+      END
+    )
   ) AS bundleCount,
   XT.A_LOT AS lot
 `;

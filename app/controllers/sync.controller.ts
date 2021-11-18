@@ -346,7 +346,7 @@ export function insert() {
                     STL.LOGICALREF,
                     0,
                     PlanOrders.bundleWeight,
-                    ROUND(PlanOrders.bundleCount, 0),
+                    CEILING(PlanOrders.bundleCount),
                     ISNULL(XT.A_LOT, ''),
                     ISNULL(XT.A_CBKS, 0),
                     ISNULL(XT.A_RNK, ''),
