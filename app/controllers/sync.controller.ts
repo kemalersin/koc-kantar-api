@@ -160,7 +160,7 @@ export function insert() {
     body.DOC_DATE = body.DATE;
     body.DOC_TIME = body.TIME;
 
-    body.DOC_NUMBER = req.body.doCode;
+    body.DOC_NUMBER = req.body.doCode || "";
 
     body.SHIP_DATE = body.DATE;
     body.SHIP_TIME = body.TIME;
@@ -262,6 +262,9 @@ export function insert() {
         const dispatchObject = body.TYPE === 1 ? "purchaseDispatches" : "salesDispatches";
 
         body.TRANSACTIONS = { items };
+
+        console.log(body)
+        console.log(body.TRANSACTIONS)
 
         try {
           const data = await got.post(
