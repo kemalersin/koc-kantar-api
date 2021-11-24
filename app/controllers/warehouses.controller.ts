@@ -22,6 +22,7 @@ export function query() {
       if (req.query.q) {
         filter = `
           ${filter} AND
+          CAST(NR AS varchar(4)) LIKE '%${req.query.q}%' OR
           NAME LIKE '%${req.query.q}%'           
         `;
       }
