@@ -25,5 +25,6 @@ export enum PlanType {
 export enum LogOperationType {
     Create = 1,
     Update = 2,
-    Delete = 3
+    Delete = 3,
+    Split = 4
 }

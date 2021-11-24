@@ -1,12 +1,18 @@
 import { Request, Response, Next } from "restify";
 
 import config from "../config";
-import { setFirmAndPeriod, respondWithResult, handleError, getRecords } from "../helpers";
+import {
+  setFirmAndPeriod,
+  respondWithResult,
+  handleError,
+  getRecords,
+} from "../helpers";
 
 const baseTable = "Tbl_WB_{FFF}_{DD}_PlanOrders AS PlanOrder";
 
 const tables = `
   ${baseTable},  
+  L_CAPIWHOUSE AS WHS,
   LG_{FFF}_ITEMS AS ITM,
   LG_{FFF}_{DD}_ORFICHE AS ORF,
   LG_{FFF}_{DD}_ORFLINE AS OLN
@@ -23,8 +29,10 @@ const fields = `
   ITM.NAME AS [item.name],  
   PlanOrder.amount AS remAmount,  
   (OLN.AMOUNT - OLN.SHIPPEDAMOUNT)*OLN.UINFO2/OLN.UINFO1 AS amount,
-  (OLN.SHIPPEDAMOUNT * OLN.UINFO2/OLN.UINFO1) AS shippedAmount,
-  XT.A_LOT AS lot
+  (OLN.SHIPPEDAMOUNT * OLN.UINFO2/OLN.UINFO1) AS shippedAmount,  
+  XT.A_LOT AS lot,
+  ISNULL(PlanOrder.warehouse, WHS.NR) AS [warehouse.id],
+  WHS.NAME AS [warehouse.name]
 `;
 
 const fieldsForPlan = `
@@ -60,15 +68,16 @@ const condition = `
   PlanOrder.marked=0 AND
   OLN.LOGICALREF=PlanOrder.[order] AND
   ORF.LOGICALREF=OLN.ORDFICHEREF AND             
-  ITM.LOGICALREF=OLN.STOCKREF 
+  ITM.LOGICALREF=OLN.STOCKREF AND
+  WHS.NR=ISNULL(PlanOrder.warehouse, OLN.SOURCEINDEX) AND
+  WHS.FIRMNR={FFF}
 `;
 
 export function query() {
   return (req: Request, res: Response, next: Next) => {
     const _fields = `
-      ${fields}, ${
-      req.query.forWeighing === "true" ? fieldsForWeighing : fieldsForPlan
-    }
+      ${fields}, ${req.query.forWeighing === "true" ? fieldsForWeighing : fieldsForPlan
+      }
     `;
 
     getRecords(
@@ -95,7 +104,7 @@ export function clean() {
     const query =
       req.query.clear === "true"
         ? setFirmAndPeriod(
-            `
+          `
               DELETE FROM
                 Tbl_WB_{FFF}_{DD}_PlanOrders
               WHERE
@@ -104,7 +113,7 @@ export function clean() {
             `
         )
         : setFirmAndPeriod(
-            `
+          `
               UPDATE
                 Tbl_WB_{FFF}_{DD}_PlanOrders
               SET
@@ -112,7 +121,7 @@ export function clean() {
               WHERE
                 [plan]=${req.params.planId}
             `
-          );
+        );
 
     config.sql.query(query).then(respondWithResult(res)).catch(handleError);
   };
@@ -144,6 +153,7 @@ export function upsert() {
                   amount,
                   bundleWeight,
                   bundleCount,
+                  warehouse,
                   marked
                 )
                 VALUES (
@@ -151,7 +161,8 @@ export function upsert() {
                   ${order.id},
                   ${order.remAmount || 0},
                   ${order.bundleWeight},                
-                  ${order.bundleCount},                 
+                  ${order.bundleCount},        
+                  ${order.warehouse.id},          
                   0
                 )
             ELSE
@@ -160,10 +171,11 @@ export function upsert() {
               SET
                   amount=${order.remAmount || "amount"},
                   bundleWeight=${order.bundleWeight},
-                  bundleCount=${order.bundleCount}
+                  bundleCount=${order.bundleCount},
+                  warehouse=${order.warehouse.id}
               WHERE
                   [plan]=${plan.id} AND
-                  [order]=${order.id}
+                  [order]=${order.id}                  
           `
         )
       )
@@ -192,5 +204,33 @@ export function remove(markAll: boolean = false) {
       )
       .then(respondWithResult(res))
       .catch(handleError);
+  };
+}
+
+export function getOrderInfo() {
+  return async (req: Request, res: Response, next: Next) => {
+    config.sql
+      .query(
+        setFirmAndPeriod(
+          `
+          SELECT
+            TOP 1 LIMAN AS port
+          FROM
+            Tbl_WB_{FFF}_{DD}_Plans AS [Plan],
+            Tbl_WB_{FFF}_{DD}_PlanOrders AS PlanOrder,            
+            LG_{FFF}_{DD}_ORFLINE AS ORL,
+            LG_{FFF}_{DD}_ORFICHE AS ORF,            
+            LG_XT1140{DD}_{FFF} AS XT
+          WHERE
+            [Plan].id=${req.params.planId} AND
+            PlanOrder.[plan]=[Plan].id AND
+            ORL.LOGICALREF=PlanOrder.[order] AND
+            ORF.LOGICALREF=ORL.ORDFICHEREF AND
+            XT.PARLOGREF=ORF.LOGICALREF            
+        `
+        )
+      )
+      .then((result: any) => res.send(result.recordset[0]))
+      .catch(handleError(res));
   };
 }

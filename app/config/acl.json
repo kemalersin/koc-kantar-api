@@ -49,6 +49,11 @@
                 "action": "allow"
             },
             {
+                "resource": "warehouses",
+                "methods": ["GET"],
+                "action": "allow"
+            },
+            {
                 "resource": "clients",
                 "methods": ["GET"],
                 "action": "allow"
@@ -86,6 +91,11 @@
             {
                 "resource": "plans/:id",
                 "methods": ["GET", "POST", "PUT", "DELETE"],
+                "action": "allow"
+            },
+            {
+                "resource": "plan-orders/order-info/:planId",
+                "methods": ["GET"],
                 "action": "allow"
             },
             {
@@ -157,6 +167,11 @@
                 "action": "allow"
             },
             {
+                "resource": "warehouses",
+                "methods": ["GET"],
+                "action": "allow"
+            },
+            {
                 "resource": "drivers",
                 "methods": ["GET"],
                 "action": "allow"
@@ -193,6 +208,11 @@
             },
             {
                 "resource": "plans/:id",
+                "methods": ["GET"],
+                "action": "allow"
+            },
+            {
+                "resource": "plan-orders/order-info/:planId",
                 "methods": ["GET"],
                 "action": "allow"
             },

@@ -50,7 +50,7 @@ const condition = `
 `;
 
 const sort = {
-  over: "Weighing.id",
+  over: "Weighing.id desc",
   orderBy: "dispatchDate",
   order: "desc"
 }

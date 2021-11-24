@@ -82,7 +82,7 @@ const updateFields = `
   `;
 
 const sort = {
-  over: "Weighing.id",
+  over: "Weighing.id desc",
   orderBy: "lastTransactionDate",
   order: "desc"
 }

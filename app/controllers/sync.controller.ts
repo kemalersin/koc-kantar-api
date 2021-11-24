@@ -105,16 +105,16 @@ export function insert() {
         await config.sql.query(
           setFirmAndPeriod(
             `
-                        SELECT
-                            TOP 1 CAST(REPLACE(FICHENO, '${prefix}', '') AS int) + 1 AS NR
-                        FROM
-                            LG_{FFF}_{DD}_STFICHE
-                        WHERE
-                            TRCODE=${trCode} AND
-                            FICHENO LIKE '${prefix}_________'
-                        ORDER BY
-                            FICHENO DESC
-                    `
+                SELECT
+                    TOP 1 CAST(REPLACE(FICHENO, '${prefix}', '') AS int) + 1 AS NR
+                FROM
+                    LG_{FFF}_{DD}_STFICHE
+                WHERE
+                    TRCODE=${trCode} AND
+                    FICHENO LIKE '${prefix}_________'
+                ORDER BY
+                    FICHENO DESC
+            `
           )
         )
       ).recordset[0];
@@ -237,6 +237,11 @@ export function insert() {
           )
         ).then((order: any) => {
           const line = order.recordset[0];
+
+          if (isPurchase) {
+            line.SOURCEINDEX = planOrder.warehouse;
+            line.SOURCECOSTGRP = planOrder.warehouse;
+          }
 
           items.push({
             TYPE: 0,

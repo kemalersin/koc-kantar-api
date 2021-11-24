@@ -1,17 +1,21 @@
+import i18n from "i18n";
 import moment from "moment";
-import randomstring from "randomstring";
 import { Request, Response, Next } from "restify";
+import restifyErrors from "restify-errors";
 
-import { PlanStatus, VehicleStatus } from "../constants";
+import { LogOperationType, PlanStatus, VehicleStatus } from "../constants";
 
 import config from "../config";
 
 import {
+  setLog,
   getRecords,
   createRecord,
   updateRecord,
   deleteRecord,
-  setFirmAndPeriod
+  setFirmAndPeriod,
+  handleError,
+  respondWithResult,
 } from "../helpers";
 
 const baseTable = "Tbl_WB_{FFF}_{DD}_Plans AS [Plan]";
@@ -38,6 +42,8 @@ const baseFields = `
     [Plan].planType AS planType,
     [Plan].status AS status,       
     [Plan].notes AS notes, 
+    [Plan].parent AS parent,    
+    [Plan].hasChild AS hasChild,
     Client.LOGICALREF AS [client.id],
     Client.CODE AS [client.code],
     Client.DEFINITION_ AS [client.name],  
@@ -82,17 +88,45 @@ const updateFields = `
   `;
 
 const sort = {
-  over: "[Plan].id",
-  orderBy: "lastTransactionDate",
-  order: "desc"
+  over: "[Plan].parent, [Plan].planDate desc, [Plan].approveDate desc",
+  orderBy: "planNr",
+  order: "desc",
+};
+
+async function createPlanNr() {
+  const prefix = moment().format("YYMDDHH");
+
+  const plan = (
+    await config.sql.query(
+      setFirmAndPeriod(
+        `
+          SELECT
+            TOP 1 CAST(REPLACE(planNr, '${prefix}', '') AS int) + 1 AS NR
+          FROM
+            Tbl_WB_{FFF}_{DD}_Plans
+          WHERE
+            planNr LIKE '${prefix}___'  
+          ORDER BY
+            planNr DESC
+        `
+      )
+    )
+  ).recordset[0];
+
+  return `${prefix}${plan ? ("000" + plan.NR).slice(-3) : "001"}`;
 }
 
-export function updatePlanAndVehicleEntranceStatus(tableName: string = "Plans") {
+export function updatePlanAndVehicleEntranceStatus(
+  tableName: string = "Plans"
+) {
   return async (req: Request, next: Next, cb: Function) => {
     const id = req.params.id || 0;
     const vehicleEntrance = req.body?.vehicleEntrance || 0;
 
-    const planCondition = tableName === "Plans" ? "1=1" : setFirmAndPeriod(`
+    const planCondition =
+      tableName === "Plans"
+        ? "1=1"
+        : setFirmAndPeriod(`
       id<>(
         SELECT
           ISNULL(vehicleEntrance, 0)  
@@ -136,12 +170,12 @@ export function updatePlanAndVehicleEntranceStatus(tableName: string = "Plans") 
         UPDATE
           Tbl_WB_VehicleEntrances
         SET
-          status=${VehicleStatus.Used}
+          status=${VehicleStatus.Used},
+          approveDate=GETDATE()
         WHERE
           id=${vehicleEntrance}      
       `
     );
-
 
     if (tableName === "Weighings") {
       await config.sql.query(
@@ -186,11 +220,11 @@ export function updatePlanAndVehicleEntranceStatus(tableName: string = "Plans") 
     }
 
     cb();
-  }
+  };
 }
 
 export function beforeUpsert() {
-  return (req: Request, res: Response, next: Next) => {
+  return async (req: Request, res: Response, next: Next) => {
     if (req.params.id) {
       if (req.body.status == PlanStatus.Approved) {
         req.body.approveDate = new Date();
@@ -202,28 +236,35 @@ export function beforeUpsert() {
     req.body.status = PlanStatus.Pending;
     req.body.planDate = new Date();
 
-    req.body.planNr = moment().format("YYMMDD-HHmm-") +
-      randomstring.generate({
-        length: 3,
-        charset: "alphanumeric",
-        capitalization: "uppercase"
-      });
+    req.body.planNr = await createPlanNr();
 
     next();
-  }
+  };
 }
 
 export function query() {
-  return getRecords(
-    baseTable,
-    tables,
-    baseFields,
-    sort,
-    (req: Request) => {
-      var filter = "1=1";
+  return getRecords(baseTable, tables, baseFields, sort, (req: Request) => {
+    var filter = +req.query.planId
+      ? `
+        (
+          (
+            ${req.query.planId}=-1
+          ) OR (
+            [Plan].id=${req.query.planId} OR
+            [Plan].parent=${req.query.planId}
+          )
+        )      
+      `
+      : `
+        (
+          [Plan].parent IS NULL OR
+          [Plan].parent=0
+        )
+      `;
 
-      if (req.query.useable === "true") {
-        filter = `
+    if (req.query.useable === "true") {
+      filter = `
+        ${filter} AND (
           [Plan].status=${PlanStatus.Approved} AND
           [Plan].id<>ISNULL((
             SELECT
@@ -233,27 +274,27 @@ export function query() {
             WHERE
               [plan]=[Plan].id
           ), 0)
-        `;
-      }
-
-      if (req.query.q) {
-        filter = `
-            ${filter} AND (
-              [Plan].planNr LIKE '%${req.query.q}%' OR
-              Client.CODE LIKE '%${req.query.q}%' OR
-              Client.DEFINITION_ LIKE '%${req.query.q}%' OR
-              Weighbridge.name LIKE '%${req.query.q}%' OR                 
-              Carrier.TITLE LIKE '%${req.query.q}%' OR
-              Vehicle.plateNr LIKE '%${req.query.q}%' OR
-              Driver.name LIKE '%${req.query.q}%' OR
-              Driver.tckNr LIKE '%${req.query.q}%'
-            )
-        `;
-      }
-
-      return filter;
+        )
+      `;
     }
-  );
+
+    if (req.query.q) {
+      filter = `
+          ${filter} AND (
+            [Plan].planNr LIKE '%${req.query.q}%' OR
+            Client.CODE LIKE '%${req.query.q}%' OR
+            Client.DEFINITION_ LIKE '%${req.query.q}%' OR
+            Weighbridge.name LIKE '%${req.query.q}%' OR                 
+            Carrier.TITLE LIKE '%${req.query.q}%' OR
+            Vehicle.plateNr LIKE '%${req.query.q}%' OR
+            Driver.name LIKE '%${req.query.q}%' OR
+            Driver.tckNr LIKE '%${req.query.q}%'
+          )
+      `;
+    }
+
+    return filter;
+  });
 }
 
 export function detail() {
@@ -270,13 +311,271 @@ export function detail() {
 }
 
 export function insert() {
-  return createRecord(updateTable, updateFields, "planNr", updatePlanAndVehicleEntranceStatus());
+  return createRecord(
+    updateTable,
+    updateFields,
+    "planNr",
+    updatePlanAndVehicleEntranceStatus()
+  );
 }
 
 export function update() {
-  return updateRecord(updateTable, updateFields, updatePlanAndVehicleEntranceStatus());
+  return updateRecord(
+    updateTable,
+    updateFields,
+    updatePlanAndVehicleEntranceStatus()
+  );
 }
 
 export function remove() {
   return deleteRecord(updateTable, updatePlanAndVehicleEntranceStatus());
+}
+
+export function fixSplit() {
+  return async (req: Request, res: Response, next: Next) => {
+    const id = req.params.id;
+
+    await config.sql.query(
+      setFirmAndPeriod(
+        `
+          UPDATE
+            Tbl_WB_{FFF}_{DD}_Plans
+          SET
+            hasChild=0
+          WHERE
+            id=${id} AND
+            id NOT IN (
+              SELECT
+                parent
+              FROM
+                Tbl_WB_{FFF}_{DD}_Plans
+              WHERE
+                parent=${id}
+            )
+        `
+      )
+    );
+
+    await config.sql.query(
+      setFirmAndPeriod(
+        `
+          UPDATE
+            Tbl_WB_{FFF}_{DD}_Plans
+          SET
+            parent=NULL
+          WHERE
+            parent=${id} AND
+            parent NOT IN (
+              SELECT
+                id
+              FROM
+                Tbl_WB_{FFF}_{DD}_Plans
+              WHERE
+                id=${id}
+            )
+        `
+      )
+    );
+
+    res.send();
+  };
+}
+
+export function split() {
+  return async (req: Request, res: Response, next: Next) => {
+    const splitAmount = req.body.amount;
+
+    var splitted = false;
+    var splitCount = 1;
+
+    const split = () => {
+      config.sql
+        .query(
+          setFirmAndPeriod(
+            `
+              SELECT
+                *
+              FROM
+                Tbl_WB_{FFF}_{DD}_PlanOrders
+              WHERE
+                [plan]=${req.params.id} AND
+                originalAmount>${splitAmount} AND
+                FLOOR(originalAmount/${splitAmount})<>0 AND
+                (
+                  amount-
+                  FLOOR(originalAmount/${splitAmount})
+                )>=FLOOR(originalAmount/${splitAmount})               
+            `
+          )
+        )
+        .then(async (result: any) => {
+          if (!result.recordset[0] || splitCount === splitAmount) {
+            if (splitted) {
+              await config.sql.query(
+                setFirmAndPeriod(
+                  `
+                    UPDATE
+                      Tbl_WB_{FFF}_{DD}_Plans
+                    SET
+                      hasChild=1
+                    WHERE
+                      id=${req.params.id}
+                  `
+                )
+              );
+
+              setLog(
+                setFirmAndPeriod(updateTable),
+                req.params.id,
+                req,
+                LogOperationType.Split
+              );
+
+              config.sql.query(
+                setFirmAndPeriod(
+                  `
+                    UPDATE
+                      Tbl_WB_{FFF}_{DD}_PlanOrders
+                    SET
+                      bundleCount=CEILING(amount/bundleWeight)
+                    WHERE
+                      [plan]=${req.params.id}
+                  `
+                )
+              );
+            }
+
+            splitted
+              ? res.send()
+              : next(
+                  new restifyErrors.InternalServerError(
+                    i18n.__("planSplitError")
+                  )
+                );
+
+            return;
+          }
+
+          const planNr = await createPlanNr();
+
+          await config.sql.query(
+            setFirmAndPeriod(
+              `
+                INSERT INTO
+                  Tbl_WB_{FFF}_{DD}_Plans
+                  (
+                    planNr,                  
+                    parent,
+                    planDate,                                          
+                    planType,
+                    client,                 
+                    status
+                  )
+                  SELECT
+                    '${planNr}',                    
+                    '${req.params.id}',
+                    GETDATE(),
+                    planType,                      
+                    client,
+                    1
+                  FROM
+                    Tbl_WB_{FFF}_{DD}_Plans
+                  WHERE
+                    id=${req.params.id}
+              `
+            )
+          );
+
+          config.sql
+            .query(
+              setFirmAndPeriod(
+                `
+                  SELECT
+                    id
+                  FROM
+                    Tbl_WB_{FFF}_{DD}_Plans
+                  WHERE
+                    planNr='${planNr}'
+                `
+              )
+            )
+            .then((result) =>
+              setLog(
+                setFirmAndPeriod(updateTable),
+                result.recordset[0].id,
+                req,
+                LogOperationType.Create
+              )
+            );
+
+          await config.sql.query(
+            setFirmAndPeriod(
+              `
+                INSERT INTO
+                  Tbl_WB_{FFF}_{DD}_PlanOrders
+                  (
+                    [plan],
+                    [order],
+                    amount,
+                    bundleCount,
+                    bundleWeight,
+                    marked
+                  )  
+                  SELECT
+                    [Plan].id,
+                    PlanOrder.[order],
+                    FLOOR(PlanOrder.originalAmount/${splitAmount}),
+                    CEILING(FLOOR(PlanOrder.originalAmount/${splitAmount})/PlanOrder.bundleWeight),
+                    PlanOrder.bundleWeight,
+                    0
+                  FROM
+                    Tbl_WB_{FFF}_{DD}_Plans AS [Plan],                  
+                    Tbl_WB_{FFF}_{DD}_PlanOrders AS PlanOrder
+                  WHERE
+                    [Plan].planNr='${planNr}' AND
+                    PlanOrder.[plan]=[Plan].parent AND
+                    PlanOrder.originalAmount>${splitAmount} AND
+                    FLOOR(PlanOrder.originalAmount/${splitAmount})<>0
+              `
+            )
+          );
+
+          await config.sql.query(
+            setFirmAndPeriod(
+              `
+                UPDATE
+                  Tbl_WB_{FFF}_{DD}_PlanOrders
+                SET
+                  amount=amount-FLOOR(originalAmount/${splitAmount})
+                WHERE
+                  [plan]=${req.params.id} AND
+                  amount>FLOOR(originalAmount/${splitAmount})
+              `
+            )
+          );
+
+          splitted = true;
+          splitCount++;
+
+          split();
+        })
+        .catch(handleError(res));
+    };
+
+    await config.sql.query(
+      setFirmAndPeriod(
+        `
+          UPDATE
+            Tbl_WB_{FFF}_{DD}_PlanOrders
+          SET
+            originalAmount=amount,
+            originalBundleCount=bundleCount
+          WHERE
+            [plan]=${req.params.id}
+        `
+      )
+    );
+
+    split();
+  };
 }

@@ -1,5 +1,5 @@
 import Client from "../models/client.model";
-import VehicleEntrance from "../models/vehicle-entrances.model";
+import VehicleEntrance from "../models/vehicle-entrance.model";
 
 export default interface IPlan {
     id: number;
@@ -12,4 +12,6 @@ export default interface IPlan {
     client: Client;
     vehicleEntrance: VehicleEntrance;    
     notes: string;
+    parent: IPlan;
+    hasChild: boolean;
   }

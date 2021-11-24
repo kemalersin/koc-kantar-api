@@ -26,6 +26,7 @@
 	"notFound": "%s bulunamadı.",	
 	"erpError": "ERP bağlantısında sorun var.",
 	"dispatchRemoveError": "Onaylanan ya da paketlenen irsaliyeler geri alınamaz.",
+	"planSplitError": "Planlama bölünebilecek kadar büyük değil.",
 	"ref": "ref",
 	"Order": "Order",
 	"item": "item"

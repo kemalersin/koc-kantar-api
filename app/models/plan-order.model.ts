@@ -1,4 +1,5 @@
 import Item from "../models/item.model";
+import Warehouse from "../models/warehouse.model";
 
 export default interface IPlanOrder {
     id: number;
@@ -9,4 +10,5 @@ export default interface IPlanOrder {
     orderAmount: number;
     bundleWeight: number;
     bundleCount: number;
+    warehouse: Warehouse;
   }

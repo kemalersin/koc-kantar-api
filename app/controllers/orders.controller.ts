@@ -5,6 +5,7 @@ import { getRecords } from "../helpers";
 const baseTable = `LG_{FFF}_{DD}_ORFLINE AS OLN`;
 
 const tables = `
+  L_CAPIWHOUSE AS WHS,
   LG_{FFF}_ITEMS AS ITM,
   LG_{FFF}_{DD}_ORFICHE AS ORF,
   ${baseTable}
@@ -42,6 +43,8 @@ const fields = `
   ITM.LOGICALREF AS [item.id],  
   ITM.CODE AS [item.code],  
   ITM.NAME AS [item.name],  
+  WHS.NR AS [warehouse.id],
+  WHS.NAME AS [warehouse.name],
   (OLN.AMOUNT * OLN.UINFO2/OLN.UINFO1) AS amount,
   (OLN.SHIPPEDAMOUNT * OLN.UINFO2/OLN.UINFO1) AS shippedAmount,           
   OLN.PRICE AS price,
@@ -50,17 +53,18 @@ const fields = `
   (
     (OLN.AMOUNT - OLN.SHIPPEDAMOUNT) * OLN.UINFO2/OLN.UINFO1
   ) - ISNULL(planOrders.amount, 0) AS remAmount, 
-  CEILING(
-    (
-      (
-        (OLN.AMOUNT - OLN.SHIPPEDAMOUNT) * OLN.UINFO2/OLN.UINFO1
-      ) - ISNULL(planOrders.amount, 0)
-    ) / (
-      CASE ISNULL(XT.A_BAGA, 0)
-        WHEN 0 THEN 1
-        ELSE XT.A_BAGA
-      END
-    )
+  (
+    CASE ISNULL(XT.A_BAGA, 0)
+      WHEN 0 THEN 1
+      ELSE
+        CEILING(
+          (
+            (
+              (OLN.AMOUNT - OLN.SHIPPEDAMOUNT) * OLN.UINFO2/OLN.UINFO1
+            ) - ISNULL(planOrders.amount, 0)
+          ) / XT.A_BAGA
+        )
+    END    
   ) AS bundleCount,
   XT.A_LOT AS lot
 `;
@@ -72,7 +76,9 @@ const condition = `
   ITM.LOGICALREF=OLN.STOCKREF AND
   OLN.CANCELLED=0 AND
   OLN.CLOSED=0 AND
-  ((OLN.AMOUNT-OLN.SHIPPEDAMOUNT) * OLN.UINFO2/OLN.UINFO1) - ISNULL(planOrders.amount, 0)>0  
+  ((OLN.AMOUNT-OLN.SHIPPEDAMOUNT) * OLN.UINFO2/OLN.UINFO1) - ISNULL(planOrders.amount, 0)>0 AND
+  WHS.NR=OLN.SOURCEINDEX AND
+  WHS.FIRMNR={FFF} 
 `;
 
 const sort = {

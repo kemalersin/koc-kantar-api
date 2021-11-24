@@ -1,4 +1,4 @@
-import { Request, Response, Next } from "restify";
+import { Request } from "restify";
 
 import { upperFirst } from "lodash";
 
@@ -6,6 +6,8 @@ import {
   getRecords,
   setFirmAndPeriod
 } from "../helpers";
+
+import { LogOperationType } from "../constants";
 
 const baseTable = "Tbl_WB_Logs AS Log";
 
@@ -21,9 +23,10 @@ const baseFields = `
     [User].username AS [user.username],
     (
       CASE Log.operation
-        WHEN 1 THEN 'Ekleme'
-        WHEN 2 THEN 'Değiştirme'
-        ELSE 'Silme'
+        WHEN ${LogOperationType.Create} THEN 'Ekleme'
+        WHEN ${LogOperationType.Update} THEN 'Değiştirme'
+        WHEN ${LogOperationType.Delete} THEN 'Silme'
+        ELSE 'Bölme'
       END
     ) AS operation
 `;
@@ -33,7 +36,7 @@ const condition = `
 `;
 
 const sort = {
-  over: "Log.id",
+  over: "Log.id desc",
   orderBy: "date",
   order: "desc"
 }
