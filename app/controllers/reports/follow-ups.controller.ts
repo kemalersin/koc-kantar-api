@@ -1,0 +1,205 @@
+import { forEach } from "lodash";
+import { Request } from "restify";
+import { RemStatus } from "../../constants";
+
+import { getRecords, getSQLDate } from "../../helpers";
+
+const baseTable = "LG_{FFF}_{DD}_ORFICHE AS ORF";
+
+const tables = `
+  ${baseTable},
+  LG_{FFF}_CLCARD AS CL,
+  LG_{FFF}_ITEMS AS IT,
+  LG_{FFF}_{DD}_ORFLINE AS OLN
+  LEFT OUTER JOIN
+    LG_XT1070{DD}_{FFF} AS XT
+      ON XT.PARLOGREF=OLN.LOGICALREF   
+  LEFT OUTER JOIN
+    (
+      SELECT
+        PO2.[order],
+        SUM(PO2.amount) AS weighingAmount       
+      FROM
+        Tbl_WB_{FFF}_{DD}_PlanOrders AS PO1
+        JOIN Tbl_WB_{FFF}_{DD}_Plans AS PLN
+          ON PLN.id=PO1.[plan]        
+        JOIN Tbl_WB_{FFF}_{DD}_PlanOrders AS PO2
+          ON PO2.[order]=PO1.[order] AND PO2.[plan]=PO1.[plan]
+      WHERE
+        PLN.id IN (
+          SELECT
+            [plan]
+          FROM
+            Tbl_WB_{FFF}_{DD}_Weighings
+          WHERE
+            syncRef IS NULL OR
+            syncRef<=0
+        )
+      GROUP BY
+        PO2.[order]
+    ) AS planOrders
+      ON planOrders.[order]=OLN.LOGICALREF   
+`;
+
+const baseFields = `
+  ORF.FICHENO AS orderNr,
+  ORF.DATE_ AS orderDate,
+  CL.DEFINITION_ AS clientName,
+  IT.CODE AS itemCode,
+  IT.NAME AS itemName,
+  (
+    CASE
+      WHEN OLN.TRRATE=0 THEN
+        OLN.PRICE
+      ELSE
+        OLN.PRICE/OLN.TRRATE
+    END
+  ) AS price,  
+  (OLN.AMOUNT * OLN.UINFO2/OLN.UINFO1) AS orderAmount, 
+  (
+    CASE
+      WHEN OLN.SHIPPEDAMOUNT * OLN.UINFO2/OLN.UINFO1 > OLN.AMOUNT * OLN.UINFO2/OLN.UINFO1 THEN
+        0
+      ELSE
+        (OLN.AMOUNT * OLN.UINFO2/OLN.UINFO1 - OLN.SHIPPEDAMOUNT * OLN.UINFO2/OLN.UINFO1)
+      END
+  ) AS remAmount,  
+  (OLN.SHIPPEDAMOUNT * OLN.UINFO2/OLN.UINFO1) AS shippedAmount,  
+  ISNULL(planOrders.weighingAmount, 0) AS weighingAmount,
+  (
+    CASE ISNULL(XT.A_BAGA, 0)
+      WHEN 0 THEN ISNULL(XT.A_BAGS, 1)
+      ELSE
+        CEILING(OLN.AMOUNT * OLN.UINFO2/OLN.UINFO1 / XT.A_BAGA)
+    END    
+  ) AS bundleCount,
+  (
+    CASE 
+      WHEN
+        OLN.SHIPPEDAMOUNT<=0 THEN 0
+      ELSE
+        100 / ((OLN.AMOUNT * OLN.UINFO2/OLN.UINFO1) / (OLN.SHIPPEDAMOUNT * OLN.UINFO2/OLN.UINFO1))
+    END
+  ) AS percentage
+`;
+
+const condition = `
+  ORF.TRCODE=1 AND
+  ORF.CANCELLED=0 AND
+  OLN.LINETYPE=0 AND    
+  OLN.ORDFICHEREF=ORF.LOGICALREF AND  
+  IT.LOGICALREF=OLN.STOCKREF AND
+  CL.LOGICALREF=ORF.CLIENTREF 
+`;
+
+const sort = {
+  over: "OLN.LOGICALREF asc",
+  orderBy: "orderNr",
+  order: "asc",
+};
+
+export function query() {
+  return getRecords(baseTable, tables, baseFields, sort, (req: Request) => {
+    var filter = condition;
+
+    if (req.query.q) {
+      filter = `
+          ${filter} AND (
+            ORF.FICHENO LIKE '%${req.query.q}%' OR       
+            CL.DEFINITION_ LIKE '%${req.query.q}%' OR        
+            IT.CODE LIKE '%${req.query.q}%' OR
+            IT.NAME LIKE '%${req.query.q}%'
+          )             
+        `;
+    }
+
+    if (req.query.searchInfo) {
+      const searchInfo = JSON.parse(req.query.searchInfo);
+
+      const buildSearchInfo = (fields: string, value: string) => {
+        const fieldList = fields.split(",");
+
+        var orQuery = "";
+
+        forEach(fieldList, (field: string) => {
+          orQuery += (orQuery ? " OR " : "") + `${field} LIKE '%${value}%'`;
+        });
+
+        if (value) {
+          searchQuery += `${searchQuery ? " AND " : ""}(${orQuery})`;
+        }
+      };
+
+      var searchQuery = "";
+
+      buildSearchInfo("ORF.FICHENO", searchInfo.orderNr);
+      buildSearchInfo("CL.CODE,CL.DEFINITION_", searchInfo.client);
+      buildSearchInfo("IT.CODE,IT.NAME", searchInfo.item);
+
+      if (searchQuery) {
+        filter = `
+          (
+            ${filter}
+          ) AND (      
+            ${searchQuery}
+          )
+        `;
+      }
+
+      if (+searchInfo.remStatus) {
+        filter = +searchInfo.remStatus === RemStatus.Exists ?
+          `
+            (
+              ${filter}
+            ) AND
+            OLN.CLOSED=0 AND
+            ( 
+              OLN.AMOUNT * OLN.UINFO2/OLN.UINFO1 -
+              OLN.SHIPPEDAMOUNT * OLN.UINFO2/OLN.UINFO1>0             
+            )
+              
+          ` :
+          `
+            (
+              ${filter}
+            ) AND (
+              OLN.CLOSED=1 OR
+              ( 
+                OLN.AMOUNT * OLN.UINFO2/OLN.UINFO1 -
+                OLN.SHIPPEDAMOUNT * OLN.UINFO2/OLN.UINFO1<=0                
+              )              
+            )
+          `;
+      }
+
+      if (searchInfo.beginDate) {
+        filter += searchInfo.endDate
+          ? `
+                  AND (
+                    (
+                      CAST(ORF.DATE_ AS date) BETWEEN '${getSQLDate(
+                        searchInfo.beginDate
+                      )}' AND '${getSQLDate(searchInfo.endDate)}'
+                    ) OR (
+                      CAST(ORF.DATE_ AS date) BETWEEN '${getSQLDate(
+                        searchInfo.beginDate
+                      )}' AND '${getSQLDate(searchInfo.endDate)}'
+                    )
+                  )
+                `
+          : `
+                  AND  (
+                    CAST(ORF.DATE_ AS date)='${getSQLDate(
+                      searchInfo.beginDate
+                    )}' OR
+                    CAST(ORF.DATE_ AS date)='${getSQLDate(
+                      searchInfo.beginDate
+                    )}'
+                  )
+                `;
+      }
+    }
+
+    return filter;
+  });
+}

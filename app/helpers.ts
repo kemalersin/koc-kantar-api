@@ -9,6 +9,7 @@ import { Request, Response, Next } from "restify";
 import restifyErrors from "restify-errors";
 
 import config from "./config";
+import User from "./models/user.model";
 import { LogOperationType } from "./constants";
 
 export function getSQLDate(date: Date, short: boolean = true) {
@@ -173,6 +174,36 @@ export function convertDates(dateFields: string[]) {
     next();
   };
 }
+
+export function getWeighbridgeFilter(user: User, idField: string) {
+  return user.role === "admin"
+    ? "1=1"
+    : `
+      ${idField} IN (${user.weighbridges || 0})
+    `;
+}
+
+export function buildSearchInfo (buildArray: Array<any>) {
+  const build = (buildInfo: any) => {
+    const fieldList = buildInfo.fields.split(",");
+
+    var orQuery = "";
+  
+    forEach(fieldList, (field: string) => {
+      orQuery += (orQuery ? " OR " : "") + `${field} LIKE '%${buildInfo.value}%'`;
+    });
+  
+    if (buildInfo.value) {
+      searchQuery += `${searchQuery ? " AND " : ""}(${orQuery})`;
+    }
+  }
+
+  var searchQuery = "";
+
+  forEach(buildArray, (buildInfo: any) => build(buildInfo));
+
+  return searchQuery;
+};
 
 export function checkUser() {
   return async (req: Request, res: Response, next: Next) => {
@@ -360,7 +391,7 @@ export function createRecord(
     const insert = () => {
       const fieldList = map(req.body, (value, key) => key).join(",");
       const valueList = map(req.body, (value, key) =>
-        value === null ? "null" : `'${value}'`
+        value === null ? "null" : `'${value.toString().trimStart().trimEnd()}'`
       ).join(",");
 
       const uniqueValue = uniqueField ? req.body[uniqueField] : null;
@@ -396,7 +427,7 @@ export function updateRecord(
       const id = req.params.id;
       const updates = map(
         req.body,
-        (value, key) => `${key}='${value === null ? "" : value}'`
+        (value, key) => `${key}='${value === null ? "" : value.toString().trimStart().trimEnd()}'`
       ).join(",");
 
       table = setFirmAndPeriod(table);

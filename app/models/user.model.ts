@@ -6,5 +6,6 @@ export default interface IUser {
     email: string;
     role: string;      
     name?: string;  
+    weighbridges?: string;
     inactive?: boolean;
   }

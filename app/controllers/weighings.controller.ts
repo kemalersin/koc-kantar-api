@@ -1,13 +1,18 @@
-import { set } from "lodash";
+import { forEach, set } from "lodash";
 import { Request, Response, Next } from "restify";
 
 import { updatePlanAndVehicleEntranceStatus } from "./plans.controller";
+
+import { WeighingStatus } from "../constants";
 
 import {
   getRecords,
   createRecord,
   updateRecord,
   deleteRecord,
+  getSQLDate,
+  buildSearchInfo,
+  getWeighbridgeFilter,
 } from "../helpers";
 
 const baseTable = "Tbl_WB_{FFF}_{DD}_Weighings AS Weighing";
@@ -34,7 +39,10 @@ const baseFields = `
     Weighing.id AS id,
     Weighing.firstWeight AS firstWeight,
     Weighing.secondWeight AS secondWeight,
+    Weighing.firstWeightDate AS firstWeightDate,
+    Weighing.secondWeightDate AS secondWeightDate,    
     Weighing.notes AS notes,
+    Weighing.dispatchNr AS dispatchNr,    
     ISNULL(Weighing.syncRef, 0) AS syncRef,    
     ISNULL(
       Weighing.secondWeightDate,
@@ -72,6 +80,7 @@ const updateFields = `
     secondWeight,   
     secondWeightDate, 
     notes,
+    dispatchNr,    
     syncRef,
     [plan],
     vehicleEntrance,
@@ -84,8 +93,8 @@ const updateFields = `
 const sort = {
   over: "Weighing.id desc",
   orderBy: "lastTransactionDate",
-  order: "desc"
-}
+  order: "desc",
+};
 
 export function beforeUpsert() {
   return (req: Request, res: Response, next: Next) => {
@@ -103,20 +112,15 @@ export function beforeUpsert() {
     req.body.firstWeightDate = new Date();
 
     next();
-  }
+  };
 }
 
 export function query() {
-  return getRecords(
-    baseTable,
-    tables,
-    baseFields,
-    sort,
-    (req: Request) => {
-      var filter = '';
+  return getRecords(baseTable, tables, baseFields, sort, (req: Request) => {
+    var filter = getWeighbridgeFilter(req.user, "Weighbridge.id");
 
-      if (req.query.q) {
-        filter = `
+    if (req.query.q) {
+      filter = `
           [plan].planNr LIKE '%${req.query.q}%' OR        
           Client.CODE LIKE '%${req.query.q}%' OR        
           Client.DEFINITION_ LIKE '%${req.query.q}%' OR        
@@ -126,11 +130,177 @@ export function query() {
           Driver.name LIKE '%${req.query.q}%' OR          
           Driver.tckNr LIKE '%${req.query.q}%'             
         `;
+    }
+
+    if (req.query.searchInfo) {
+      const searchInfo = JSON.parse(req.query.searchInfo);
+
+      const searchQuery = buildSearchInfo([
+        { fields: "[Plan].planNr", value: searchInfo.planNr },
+        { fields: "Client.CODE,Client.DEFINITION_", value: searchInfo.client },
+        { fields: "Carrier.TITLE", value: searchInfo.carrier },
+        { fields: "Vehicle.plateNr", value: searchInfo.plateNr },
+        { fields: "Driver.name,Driver.tckNr", value: searchInfo.driver },        
+      ]);
+
+      if (searchQuery) {
+        filter = `
+            (
+              ${filter}
+            ) AND (      
+              ${searchQuery}
+            )
+          `;
       }
 
-      return filter;
+      if (searchInfo.planType) {
+        filter = `
+            ${filter} AND (
+              ${+searchInfo.planType}<=0 OR
+              [Plan].planType=${searchInfo.planType}
+            )
+          `;
+      }
+
+      if (+searchInfo.weighingStatus) {
+        if (searchInfo.weighingStatus === WeighingStatus.InWeighing) {
+          filter = `
+              (
+                ${filter}
+              ) AND ( 
+                Weighing.secondWeight IS NULL OR
+                Weighing.secondWeight=0
+              )
+            `;
+        } else if (searchInfo.weighingStatus === WeighingStatus.NonDispatched) {
+          filter = `
+              (
+                ${filter}
+              ) AND ( 
+                (
+                  Weighing.secondWeight IS NOT NULL AND
+                  Weighing.secondWeight<>0
+                ) AND (
+                  Weighing.syncRef IS NULL OR
+                  Weighing.syncRef=0
+                )
+              )
+            `;
+        } else {
+          filter = `
+              (
+                ${filter}
+              ) AND ( 
+                Weighing.syncRef IS NOT NULL AND
+                Weighing.syncRef>0
+              )
+            `;
+        }
+      }
+
+      if (+searchInfo.weighbridge) {
+        filter = `
+            (
+              ${filter}
+            ) AND ( 
+              Weighbridge.id=${searchInfo.weighbridge}
+            )
+          `;
+      }
+
+      if (searchInfo.item) {
+        filter = `
+            (
+              ${filter}
+            ) AND (      
+              Weighing.[plan] IN (
+                SELECT
+                  [plan]
+                FROM
+                  Tbl_WB_{FFF}_{DD}_PlanOrders AS PlanOrder
+                WHERE
+                  [plan]=Weighing.[plan] AND
+                  [order] IN (
+                    SELECT
+                      OLN.LOGICALREF
+                    FROM
+                      LG_{FFF}_ITEMS AS ITM,
+                      LG_{FFF}_{DD}_ORFLINE AS OLN
+                    WHERE
+                      OLN.LOGICALREF=PlanOrder.[order] AND
+                      ITM.LOGICALREF=OLN.STOCKREF AND (
+                        ITM.CODE LIKE '%${searchInfo.item}%' OR
+                        ITM.NAME LIKE '%${searchInfo.item}%'
+                      )
+                  )
+              )
+            )
+          `;
+      }
+
+      if (searchInfo.orderNr) {
+        filter = `
+            (
+              ${filter}
+            ) AND (      
+              Weighing.[plan] IN (
+                SELECT
+                  [plan]
+                FROM
+                  Tbl_WB_{FFF}_{DD}_PlanOrders AS PlanOrder
+                WHERE
+                  [plan]=Weighing.[plan] AND
+                  [order] IN (
+                    SELECT
+                      OLN.LOGICALREF
+                    FROM
+                      LG_{FFF}_{DD}_ORFLINE AS OLN
+                    WHERE
+                      OLN.ORDFICHEREF IN (
+                        SELECT
+                          LOGICALREF
+                        FROM
+                          LG_{FFF}_{DD}_ORFICHE AS ORF
+                        WHERE
+                          ORF.LOGICALREF=OLN.ORDFICHEREF AND
+                          ORF.FICHENO LIKE '%${searchInfo.orderNr}%'
+                      )
+                  )
+              )
+            )
+          `;
+      }
+
+      if (searchInfo.beginDate) {
+        filter += searchInfo.endDate
+          ? `
+                  AND (
+                    (
+                      CAST(Weighing.firstWeightDate AS date) BETWEEN '${getSQLDate(
+                        searchInfo.beginDate
+                      )}' AND '${getSQLDate(searchInfo.endDate)}'
+                    ) OR (
+                      CAST(Weighing.secondWeightDate AS date) BETWEEN '${getSQLDate(
+                        searchInfo.beginDate
+                      )}' AND '${getSQLDate(searchInfo.endDate)}'
+                    )
+                  )
+                `
+          : `
+                  AND  (
+                    CAST(Weighing.firstWeightDate AS date)='${getSQLDate(
+                      searchInfo.beginDate
+                    )}' OR
+                    CAST(Weighing.secondWeightDate AS date)='${getSQLDate(
+                      searchInfo.beginDate
+                    )}'
+                  )
+                `;
+      }
     }
-  );
+
+    return filter;
+  });
 }
 
 export function detail() {
@@ -147,13 +317,25 @@ export function detail() {
 }
 
 export function insert() {
-  return createRecord(updateTable, updateFields, "[plan]", updatePlanAndVehicleEntranceStatus("Weighings"));
+  return createRecord(
+    updateTable,
+    updateFields,
+    "[plan]",
+    updatePlanAndVehicleEntranceStatus("Weighings")
+  );
 }
 
 export function update() {
-  return updateRecord(updateTable, updateFields, updatePlanAndVehicleEntranceStatus("Weighings"));
+  return updateRecord(
+    updateTable,
+    updateFields,
+    updatePlanAndVehicleEntranceStatus("Weighings")
+  );
 }
 
 export function remove() {
-  return deleteRecord(updateTable, updatePlanAndVehicleEntranceStatus("Weighings"));
+  return deleteRecord(
+    updateTable,
+    updatePlanAndVehicleEntranceStatus("Weighings")
+  );
 }

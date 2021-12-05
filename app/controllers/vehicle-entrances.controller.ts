@@ -5,12 +5,16 @@ import {
   createRecord,
   updateRecord,
   deleteRecord,
+  getSQLDate,
+  buildSearchInfo,
+  getWeighbridgeFilter,
 } from "../helpers";
 
 import { VehicleStatus } from "../constants";
 
 import app from "../app";
 import config from "../config";
+import { forEach } from "lodash";
 
 const baseTable = "Tbl_WB_VehicleEntrances AS VehicleEntrance";
 
@@ -49,6 +53,7 @@ const baseFields = `
     Driver.driverNr AS [driver.driverNr],    
     Driver.name AS [driver.name],  
     Driver.tckNr AS [driver.tckNr],
+    Driver.phoneNr AS [driver.phoneNr],    
     Driver.docNr AS [driver.docNr],    
     Driver.docBeginDate AS [driver.docBeginDate],        
     Driver.docEndDate AS [driver.docEndDate],
@@ -100,7 +105,10 @@ const updateFields = `
     ) AS lastTransactionDate    
   `;
 
-const sort = { over: "VehicleEntrance.id", orderBy: "lastTransactionDate" };
+const sort = {
+  over: "VehicleEntrance.approveDate",
+  orderBy: "lastTransactionDate",
+};
 
 async function emit(req: Request, next: Next, cb: Function) {
   const status = req.body.status;
@@ -230,38 +238,139 @@ async function emit(req: Request, next: Next, cb: Function) {
 }
 
 export function query() {
-  return getRecords(baseTable, tablesByEntrance, baseFields, sort, (req: Request) => {
-    var filter = condition;
+  return getRecords(
+    baseTable,
+    tablesByEntrance,
+    baseFields,
+    sort,
+    (req: Request) => {
+      var filter = `${condition} AND (
+        ${getWeighbridgeFilter(req.user, "Weighbridge.id")}
+      )`;
 
-    if (req.query.notUsed === "true") {
-      filter = `
-          ${filter} AND (
-            (
-              SELECT
-                TOP 1 id
-              FROM
-                Tbl_WB_{FFF}_{DD}_Plans
-              WHERE
-                vehicleEntrance = VehicleEntrance.id
-            ) IS NULL
-          )
+      if (req.query.notUsed === "true") {
+        filter = `
+          ${filter} AND VehicleEntrance.[status]<>3
         `;
-    }
+      }
 
-    if (req.query.q) {
-      filter = `
+      if (req.query.q) {
+        filter = `
             ${filter} AND (
                 Carrier.TITLE LIKE '%${req.query.q}%' OR
                 Vehicle.plateNr LIKE '%${req.query.q}%' OR
                 Weighbridge.name LIKE '%${req.query.q}%' OR                 
                 Driver.name LIKE '%${req.query.q}%' OR          
-                Driver.tckNr LIKE '%${req.query.q}%'             
+                Driver.tckNr LIKE '%${req.query.q}%' OR     
+                Driver.phoneNr LIKE '%${req.query.q}%'                
             )
         `;
-    }
+      }
 
-    return filter;
-  });
+      if (req.query.searchInfo) {
+        const searchInfo = JSON.parse(req.query.searchInfo);
+
+        const searchQuery = buildSearchInfo([
+          { fields: "Carrier.TITLE", value: searchInfo.carrier },
+          { fields: "Vehicle.plateNr", value: searchInfo.plateNr },
+        ]);
+
+        if (searchQuery) {
+          filter = `
+          (
+            ${filter}
+          ) AND (      
+            ${searchQuery}
+          )
+        `;
+        }
+
+        if (searchInfo.driver) {
+          filter = isNaN(searchInfo.driver)
+            ? `
+            (
+              ${filter}
+            ) AND 
+            driver.name LIKE '%${searchInfo.driver}%'          
+          `
+            : `
+            (
+              ${filter}
+            ) AND (
+              CAST(Driver.driverNr AS bigint)=${searchInfo.driver} OR
+              CAST(Driver.tckNr AS bigint)=${searchInfo.driver} OR
+              CAST(Driver.phoneNr AS varchar(30)) LIKE '%${searchInfo.driver}%'
+            )
+          `;
+        }
+
+        if (+searchInfo.vehicleStatus) {
+          if (+searchInfo.vehicleStatus === 101) {
+            filter = `
+              (
+                ${filter}
+              ) AND
+                VehicleEntrance.id IN ( 
+                  SELECT
+                    vehicleEntrance
+                  FROM
+                    Tbl_WB_{FFF}_{DD}_Weighings
+                  WHERE
+                    vehicleEntrance=VehicleEntrance.id AND
+                    secondWeight IS NULL OR
+                    secondWeight=0
+                )
+            `;
+          } else {
+            filter = `
+            (
+              ${filter}
+            ) AND
+            VehicleEntrance.status=${searchInfo.vehicleStatus}
+          `;
+          }
+        }
+
+        if (+searchInfo.weighbridge) {
+          filter = `
+          (
+            ${filter}
+          ) AND
+            Weighbridge.id=${searchInfo.weighbridge}
+        `;
+        }
+
+        if (searchInfo.beginDate) {
+          filter += searchInfo.endDate
+            ? `
+                  AND (
+                    (
+                      CAST(VehicleEntrance.entranceDate AS date) BETWEEN '${getSQLDate(
+                        searchInfo.beginDate
+                      )}' AND '${getSQLDate(searchInfo.endDate)}'
+                    ) OR (
+                      CAST(VehicleEntrance.approveDate AS date) BETWEEN '${getSQLDate(
+                        searchInfo.beginDate
+                      )}' AND '${getSQLDate(searchInfo.endDate)}'
+                    )
+                  )
+                `
+            : `
+                  AND  (
+                    CAST(VehicleEntrance.entranceDate AS date)='${getSQLDate(
+                      searchInfo.beginDate
+                    )}' OR
+                    CAST(VehicleEntrance.approveDate AS date)='${getSQLDate(
+                      searchInfo.beginDate
+                    )}'
+                  )
+                `;
+        }
+      }
+
+      return filter;
+    }
+  );
 }
 
 export function detail() {

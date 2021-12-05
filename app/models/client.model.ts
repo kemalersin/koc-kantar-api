@@ -5,5 +5,10 @@ export default interface IClient {
   city: string;
   country: string;
   taxNr: string;
+  currency: {
+    code: string;
+    name: string;
+    symbol: string;
+  };
   speCode: string;
 }

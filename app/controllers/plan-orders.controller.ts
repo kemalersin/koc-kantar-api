@@ -12,6 +12,7 @@ const baseTable = "Tbl_WB_{FFF}_{DD}_PlanOrders AS PlanOrder";
 
 const tables = `
   ${baseTable},  
+  Tbl_WB_{FFF}_{DD}_Plans AS [Plan],
   L_CAPIWHOUSE AS WHS,
   LG_{FFF}_ITEMS AS ITM,
   LG_{FFF}_{DD}_ORFICHE AS ORF,
@@ -28,7 +29,16 @@ const fields = `
   ITM.CODE AS [item.code],  
   ITM.NAME AS [item.name],  
   PlanOrder.amount AS remAmount,  
-  (OLN.AMOUNT - OLN.SHIPPEDAMOUNT)*OLN.UINFO2/OLN.UINFO1 AS amount,
+  (
+    CASE
+      WHEN
+        ISNULL(PlanOrder.originalAmount, 0)<>0 THEN
+          PlanOrder.originalAmount
+        ELSE      
+          (OLN.AMOUNT - OLN.SHIPPEDAMOUNT)*OLN.UINFO2/OLN.UINFO1
+      END
+  ) AS amount,
+
   (OLN.SHIPPEDAMOUNT * OLN.UINFO2/OLN.UINFO1) AS shippedAmount,  
   XT.A_LOT AS lot,
   ISNULL(PlanOrder.warehouse, WHS.NR) AS [warehouse.id],
@@ -39,7 +49,12 @@ const fieldsForPlan = `
   (
     CASE WHEN
       ISNULL([planOrder].bundleCount, 0)=0 THEN
-        ISNULL(XT.A_BAGA, 0)
+        (
+          CASE ISNULL(XT.A_BAGA, 0)
+            WHEN 0 THEN 1
+            ELSE XT.A_BAGA
+          END
+        )
       ELSE
         [planOrder].bundleWeight
     END  
@@ -48,7 +63,7 @@ const fieldsForPlan = `
     CASE WHEN
       ISNULL([planOrder].bundleCount, 0)=0 THEN
         [planOrder].amount / (
-          CASE ISNULL(XT.A_BAGA, 1)
+          CASE ISNULL(XT.A_BAGA, 0)
             WHEN 0 THEN 1
             ELSE XT.A_BAGA
           END
@@ -66,6 +81,7 @@ const fieldsForWeighing = `
 
 const condition = `
   PlanOrder.marked=0 AND
+  [Plan].id=PlanOrder.[plan] AND
   OLN.LOGICALREF=PlanOrder.[order] AND
   ORF.LOGICALREF=OLN.ORDFICHEREF AND             
   ITM.LOGICALREF=OLN.STOCKREF AND
@@ -214,19 +230,20 @@ export function getOrderInfo() {
         setFirmAndPeriod(
           `
           SELECT
-            TOP 1 LIMAN AS port
+            TOP 1
+            ISNULL(LIMAN, '') AS port,
+            ORF.SPECODE AS speCode
           FROM
             Tbl_WB_{FFF}_{DD}_Plans AS [Plan],
             Tbl_WB_{FFF}_{DD}_PlanOrders AS PlanOrder,            
             LG_{FFF}_{DD}_ORFLINE AS ORL,
-            LG_{FFF}_{DD}_ORFICHE AS ORF,            
-            LG_XT1140{DD}_{FFF} AS XT
+            LG_{FFF}_{DD}_ORFICHE AS ORF         
+            LEFT OUTER JOIN LG_XT1140{DD}_{FFF} AS XT ON XT.PARLOGREF=ORF.LOGICALREF
           WHERE
             [Plan].id=${req.params.planId} AND
             PlanOrder.[plan]=[Plan].id AND
             ORL.LOGICALREF=PlanOrder.[order] AND
-            ORF.LOGICALREF=ORL.ORDFICHEREF AND
-            XT.PARLOGREF=ORF.LOGICALREF            
+            ORF.LOGICALREF=ORL.ORDFICHEREF
         `
         )
       )

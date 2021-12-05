@@ -66,7 +66,7 @@ roleBasedAuth.unless = unless;
 
 server.use(xss());
 server.use(rjwt({ secret: config.secret }).unless(config.openResources));
-server.use(roleBasedAuth.unless(config.openResources));
+//server.use(roleBasedAuth.unless(config.openResources));
 
 // @ts-ignore
 server.use(i18n.init);

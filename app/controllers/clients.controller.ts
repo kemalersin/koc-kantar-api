@@ -5,25 +5,89 @@ import { getRecords } from "../helpers";
 const baseTable = `LG_{FFF}_CLCARD AS CL`;
 
 const tables = `
-  ${baseTable}
-  LEFT OUTER JOIN
-    LV_{FFF}_{DD}_GNTOTCL ON
-      CARDREF=CL.LOGICALREF AND TOTTYP=1  
+  ${baseTable},
+  L_CAPIFIRM AS FRM,  
+  L_CURRENCYLIST AS CURR       
 `;
 
 const fields = `
   CL.LOGICALREF AS id,
-  CODE AS code,
-  DEFINITION_ AS name,
-  TAXNR AS taxNr,
-  SPECODE AS speCode,  
-  CITY AS city,
-  COUNTRY AS country
+  CL.CODE AS code,
+  CL.DEFINITION_ AS name,
+  CL.TAXNR AS taxNr,
+  CL.SPECODE AS speCode,  
+  CL.CITY AS city,
+  CL.COUNTRY AS country,
+  CURR.CURCODE AS [currency.code],
+  CURR.CURNAME AS [currency.name],  
+  CURR.CURSYMBOL AS [currency.symbol]
 `;
 
 const condition = `
-  CARDTYPE<>22 AND
-  ACTIVE=0  
+  FRM.NR={FFF} AND
+  CURR.FIRMNR={FFF} AND
+  (
+    CL.CCURRENCY=0 AND CURR.CURTYPE=FRM.LOCALCTYP OR
+    CL.CCURRENCY<>0 AND CURR.CURTYPE=CL.CCURRENCY
+  ) AND
+  CL.CARDTYPE<>22 AND
+  CL.ACTIVE=0 AND
+  CL.LOGICALREF IN (
+    SELECT
+      CLIENTREF
+    FROM
+      LG_{FFF}_{DD}_ORFICHE AS ORF
+    WHERE
+      STATUS=4 AND
+      CANCELLED=0 AND 
+      CLIENTREF=CL.LOGICALREF AND
+      LOGICALREF IN (
+        SELECT
+          ORDFICHEREF
+        FROM
+          LG_{FFF}_{DD}_ORFLINE AS OLN
+          LEFT OUTER JOIN
+          (
+            SELECT
+              PO2.[order],
+              SUM(PO2.amount) AS amount
+            FROM
+              Tbl_WB_{FFF}_{DD}_PlanOrders AS PO1
+              JOIN Tbl_WB_{FFF}_{DD}_Plans AS PLN
+                ON PLN.id=PO1.[plan]        
+              JOIN Tbl_WB_{FFF}_{DD}_PlanOrders AS PO2
+                ON PO2.[order]=PO1.[order] AND PO2.[plan]=PO1.[plan]
+            WHERE
+              (
+                  PLN.status IN (1, 2) AND (
+                  PO2.marked IS NULL OR
+                  PO2.marked=0
+                )
+              ) OR (
+                PLN.status=3 AND
+                PLN.id NOT IN (
+                  SELECT
+                    [plan]
+                  FROM
+                    Tbl_WB_{FFF}_{DD}_Weighings
+                  WHERE
+                    syncRef IS NOT NULL AND
+                    syncRef>0
+                )
+              )
+            GROUP BY
+              PO2.[order]
+          ) AS planOrders
+            ON planOrders.[order]=OLN.LOGICALREF          
+        WHERE
+          CANCELLED=0 AND
+          CLOSED=0 AND
+          UINFO1<>0 AND
+          UINFO2<>0 AND
+          ((OLN.AMOUNT-OLN.SHIPPEDAMOUNT) * UINFO2/UINFO1)-ISNULL(planOrders.amount, 0)>0 AND
+          ORDFICHEREF=ORF.LOGICALREF
+      )
+  ) 
 `;
 
 const sort = {
@@ -38,11 +102,11 @@ export function query() {
     if (req.query.q) {
       filter = `
         ${filter} AND (
-          CODE LIKE '%${req.query.q}%' OR
-          DEFINITION_ LIKE '%${req.query.q}%' OR
-          TAXNR LIKE '%${req.query.q}%' OR  
-          CITY LIKE '%${req.query.q}%' OR                   
-          COUNTRY LIKE '%${req.query.q}%'           
+          CL.CODE LIKE '%${req.query.q}%' OR
+          CL.DEFINITION_ LIKE '%${req.query.q}%' OR
+          CL.TAXNR LIKE '%${req.query.q}%' OR  
+          CL.CITY LIKE '%${req.query.q}%' OR                   
+          CL.COUNTRY LIKE '%${req.query.q}%'           
         )
       `;
     }

@@ -7,6 +7,7 @@ export default interface IDriver {
     docBeginDate: Date;         
     docEndDate: Date;             
     class: string;     
+    phoneNr: string;     
     bloodType: string;     
     notes: string;     
 }

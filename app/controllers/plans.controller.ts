@@ -5,6 +5,8 @@ import restifyErrors from "restify-errors";
 
 import { LogOperationType, PlanStatus, VehicleStatus } from "../constants";
 
+import { buildSearchInfo, getSQLDate, getWeighbridgeFilter } from "../helpers";
+
 import config from "../config";
 
 import {
@@ -15,8 +17,8 @@ import {
   deleteRecord,
   setFirmAndPeriod,
   handleError,
-  respondWithResult,
 } from "../helpers";
+import { forEach } from "lodash";
 
 const baseTable = "Tbl_WB_{FFF}_{DD}_Plans AS [Plan]";
 
@@ -41,9 +43,9 @@ const baseFields = `
     [Plan].planNr AS planNr,    
     [Plan].planType AS planType,
     [Plan].status AS status,       
-    [Plan].notes AS notes, 
     [Plan].parent AS parent,    
     [Plan].hasChild AS hasChild,
+    [Plan].notes AS notes,
     Client.LOGICALREF AS [client.id],
     Client.CODE AS [client.code],
     Client.DEFINITION_ AS [client.name],  
@@ -123,30 +125,31 @@ export function updatePlanAndVehicleEntranceStatus(
     const id = req.params.id || 0;
     const vehicleEntrance = req.body?.vehicleEntrance || 0;
 
-    const planCondition =
-      tableName === "Plans"
-        ? "1=1"
-        : setFirmAndPeriod(`
-      id<>(
-        SELECT
-          ISNULL(vehicleEntrance, 0)  
-        FROM
-          Tbl_WB_{FFF}_{DD}_Plans
-        WHERE
-          id=(
-            SELECT
-              [plan]
-            FROM
-              Tbl_WB_{FFF}_{DD}_Weighings
-            WHERE
-              id=${id}
-          )
-      )
-    `);
+    if (id) {
+      const planCondition =
+        tableName === "Plans"
+          ? "1=1"
+          : setFirmAndPeriod(`
+            id<>(
+              SELECT
+                ISNULL(vehicleEntrance, 0)  
+              FROM
+                Tbl_WB_{FFF}_{DD}_Plans
+              WHERE
+                id=(
+                  SELECT
+                    [plan]
+                  FROM
+                    Tbl_WB_{FFF}_{DD}_Weighings
+                  WHERE
+                    id=${id}
+                )
+            )
+          `);
 
-    await config.sql.query(
-      setFirmAndPeriod(
-        `
+      await config.sql.query(
+        setFirmAndPeriod(
+          `
           UPDATE
             Tbl_WB_VehicleEntrances
           SET
@@ -162,11 +165,13 @@ export function updatePlanAndVehicleEntranceStatus(
             ) AND
             ${planCondition}
         `
-      )
-    );
+        )
+      );
+    }
 
-    await config.sql.query(
-      `
+    if (vehicleEntrance) {
+      await config.sql.query(
+        `
         UPDATE
           Tbl_WB_VehicleEntrances
         SET
@@ -175,9 +180,10 @@ export function updatePlanAndVehicleEntranceStatus(
         WHERE
           id=${vehicleEntrance}      
       `
-    );
+      );
+    }
 
-    if (tableName === "Weighings") {
+    if (id && tableName === "Weighings") {
       await config.sql.query(
         setFirmAndPeriod(
           `
@@ -244,6 +250,10 @@ export function beforeUpsert() {
 
 export function query() {
   return getRecords(baseTable, tables, baseFields, sort, (req: Request) => {
+    const searchInfo = req.query.searchInfo
+      ? JSON.parse(req.query.searchInfo)
+      : null;
+
     var filter = +req.query.planId
       ? `
         (
@@ -255,12 +265,22 @@ export function query() {
           )
         )      
       `
+      : (searchInfo && searchInfo.includeSplit === "true")
+      ? "1=1"
       : `
         (
           [Plan].parent IS NULL OR
           [Plan].parent=0
         )
       `;
+
+    filter = `
+          ${filter} AND (
+            [Plan].vehicleEntrance IS NULL OR
+            [Plan].vehicleEntrance=0 OR
+            ${getWeighbridgeFilter(req.user, "VehicleEntrance.weighbridge")}
+          )
+    `;
 
     if (req.query.useable === "true") {
       filter = `
@@ -288,9 +308,148 @@ export function query() {
             Carrier.TITLE LIKE '%${req.query.q}%' OR
             Vehicle.plateNr LIKE '%${req.query.q}%' OR
             Driver.name LIKE '%${req.query.q}%' OR
-            Driver.tckNr LIKE '%${req.query.q}%'
+            Driver.tckNr LIKE '%${req.query.q}%' OR
+            [Plan].notes LIKE '%${req.query.q}%'
           )
       `;
+    }
+
+    if (searchInfo) {
+      const searchQuery = buildSearchInfo([
+        { fields: "[Plan].planNr", value: searchInfo.planNr },
+        { fields: "Client.CODE,Client.DEFINITION_", value: searchInfo.client },
+        { fields: "Carrier.TITLE", value: searchInfo.carrier },
+        { fields: "Vehicle.plateNr", value: searchInfo.plateNr },
+        { fields: "Driver.name,Driver.tckNr", value: searchInfo.driver },
+      ]);
+
+      if (searchQuery) {
+        filter = `
+          (
+            ${filter}
+          ) AND (      
+            ${searchQuery}
+          )
+        `;
+      }
+
+      if (searchInfo.planType) {
+        filter = `
+          ${filter} AND (
+            ${+searchInfo.planType}<=0 OR
+            [Plan].planType=${searchInfo.planType}
+          )
+        `;
+      }
+
+      if (searchInfo.planStatus) {
+        filter = `
+          ${filter} AND (
+            ${+searchInfo.planStatus}<=0 OR
+            [Plan].status=${searchInfo.planStatus}
+          )
+        `;
+      }
+
+      if (+searchInfo.weighbridge) {
+        filter = `
+          (
+            ${filter}
+          ) AND ( 
+            Weighbridge.id=${searchInfo.weighbridge}
+          )
+        `;
+      }
+
+      if (searchInfo.item) {
+        filter = `
+          (
+            ${filter}
+          ) AND (      
+            [Plan].id IN (
+              SELECT
+                [plan]
+              FROM
+                Tbl_WB_{FFF}_{DD}_PlanOrders AS PlanOrder
+              WHERE
+                [plan]=[Plan].id AND
+                [order] IN (
+                  SELECT
+                    OLN.LOGICALREF
+                  FROM
+                    LG_{FFF}_ITEMS AS ITM,
+                    LG_{FFF}_{DD}_ORFLINE AS OLN
+                  WHERE
+                    OLN.LOGICALREF=PlanOrder.[order] AND
+                    ITM.LOGICALREF=OLN.STOCKREF AND (
+                      ITM.CODE LIKE '%${searchInfo.item}%' OR
+                      ITM.NAME LIKE '%${searchInfo.item}%'
+                    )
+                )
+            )
+          )
+        `;
+      }
+
+      if (searchInfo.orderNr) {
+        filter = `
+          (
+            ${filter}
+          ) AND (      
+            [Plan].id IN (
+              SELECT
+                [plan]
+              FROM
+                Tbl_WB_{FFF}_{DD}_PlanOrders AS PlanOrder
+              WHERE
+                [plan]=[Plan].id AND
+                [order] IN (
+                  SELECT
+                    OLN.LOGICALREF
+                  FROM
+                    LG_{FFF}_{DD}_ORFLINE AS OLN
+                  WHERE
+                    OLN.ORDFICHEREF IN (
+                      SELECT
+                        LOGICALREF
+                      FROM
+                        LG_{FFF}_{DD}_ORFICHE AS ORF
+                      WHERE
+                        ORF.LOGICALREF=OLN.ORDFICHEREF AND
+                        ORF.FICHENO LIKE '%${searchInfo.orderNr}%'
+                    )
+                )
+            )
+          )
+        `;
+      }
+
+      if (searchInfo.beginDate) {
+        filter += searchInfo.endDate
+          ? `
+                  AND (
+                    (
+                      CAST([Plan].planDate AS date) BETWEEN '${getSQLDate(
+                        searchInfo.beginDate
+                      )}' AND '${getSQLDate(searchInfo.endDate)}'
+                    ) OR (
+                      CAST([Plan].approveDate AS date) BETWEEN '${getSQLDate(
+                        searchInfo.beginDate
+                      )}' AND '${getSQLDate(searchInfo.endDate)}'
+                    )
+                  )
+                `
+          : `
+                  AND  (
+                    CAST([Plan].planDate AS date)='${getSQLDate(
+                      searchInfo.beginDate
+                    )}' OR
+                    CAST([Plan].approveDate AS date)='${getSQLDate(
+                      searchInfo.beginDate
+                    )}'
+                  )
+                `;
+      }
     }
 
     return filter;
@@ -437,9 +596,19 @@ export function split() {
                     UPDATE
                       Tbl_WB_{FFF}_{DD}_PlanOrders
                     SET
-                      bundleCount=CEILING(amount/bundleWeight)
+                      originalAmount=amount,
+                      bundleCount=CEILING(amount/bundleWeight),
+                      originalBundleCount=CEILING(amount/bundleWeight)
                     WHERE
-                      [plan]=${req.params.id}
+                      [plan]=${req.params.id} OR
+                      [plan] IN (
+                        SELECT
+                          id
+                        FROM
+                          Tbl_WB_{FFF}_{DD}_Plans
+                        WHERE
+                          parent=${req.params.id}  
+                      )
                   `
                 )
               );
@@ -469,7 +638,8 @@ export function split() {
                     planDate,                                          
                     planType,
                     client,                 
-                    status
+                    status,
+                    notes
                   )
                   SELECT
                     '${planNr}',                    
@@ -477,7 +647,8 @@ export function split() {
                     GETDATE(),
                     planType,                      
                     client,
-                    1
+                    1,
+                    notes
                   FROM
                     Tbl_WB_{FFF}_{DD}_Plans
                   WHERE
@@ -517,7 +688,7 @@ export function split() {
                     [plan],
                     [order],
                     amount,
-                    bundleCount,
+                    bundleCount,                    
                     bundleWeight,
                     marked
                   )  
@@ -526,7 +697,7 @@ export function split() {
                     PlanOrder.[order],
                     FLOOR(PlanOrder.originalAmount/${splitAmount}),
                     CEILING(FLOOR(PlanOrder.originalAmount/${splitAmount})/PlanOrder.bundleWeight),
-                    PlanOrder.bundleWeight,
+                    PlanOrder.bundleWeight,                 
                     0
                   FROM
                     Tbl_WB_{FFF}_{DD}_Plans AS [Plan],                  

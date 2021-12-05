@@ -2,7 +2,7 @@ import { Request } from "restify";
 import { getRecords, getRecord, createRecord, updateRecord, deleteRecord } from "../helpers";
 
 const baseTable = "Tbl_WB_Drivers";
-const baseFields = "id,driverNr,name,tckNr,docNr,docBeginDate,docEndDate,class,bloodType,notes";
+const baseFields = "id,driverNr,name,tckNr,docNr,docBeginDate,docEndDate,class,phoneNr,bloodType,notes";
 
 export function query() {
   return getRecords(

@@ -124,8 +124,23 @@
                 "action": "allow"
             },
             {
+                "resource": "external-weighings",
+                "methods": ["GET"],
+                "action": "allow"
+            },
+            {
+                "resource": "external-weighings/:id",
+                "methods": ["GET", "POST", "PUT", "DELETE"],
+                "action": "allow"
+            },
+            {
                 "resource": "sync/:id",
                 "methods": ["POST", "DELETE"],
+                "action": "allow"
+            },
+            {
+                "resource": "reports",
+                "methods": ["GET"],
                 "action": "allow"
             }
         ]
@@ -237,8 +252,23 @@
                 "action": "allow"
             },
             {
+                "resource": "external-weighings",
+                "methods": ["GET"],
+                "action": "allow"
+            },
+            {
+                "resource": "external-weighings/:id",
+                "methods": ["GET", "POST", "PUT", "DELETE"],
+                "action": "allow"
+            },
+            {
                 "resource": "sync/:id",
                 "methods": ["POST", "DELETE"],
+                "action": "allow"
+            },
+            {
+                "resource": "reports",
+                "methods": ["GET"],
                 "action": "allow"
             }
         ]

@@ -11,6 +11,7 @@
 	"identityNr": "T.C. Kimlik No",
 	"numberPlate": "Plaka",
 	"planNr": "Plan numarası",
+	"weighingNr": "Tartım numarası",
 	"password": "Parola",
 	"callback": "Çağrı",
 	"record": "Kayıt",
@@ -23,11 +24,12 @@
 	"missingParameter": "%s eksik.",
 	"uniqueValidator": "{VALUE} zaten var.",
 	"documentInUse": "%s kullanılıyor.",
-	"notFound": "%s bulunamadı.",	
+	"notFound": "%s bulunamadı.",
 	"erpError": "ERP bağlantısında sorun var.",
 	"dispatchRemoveError": "Onaylanan ya da paketlenen irsaliyeler geri alınamaz.",
 	"planSplitError": "Planlama bölünebilecek kadar büyük değil.",
 	"ref": "ref",
 	"Order": "Order",
-	"item": "item"
+	"item": "item",
+	"Malzeme": "Malzeme"
 }

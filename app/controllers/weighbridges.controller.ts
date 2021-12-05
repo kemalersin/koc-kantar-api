@@ -9,13 +9,14 @@ import {
   createRecord,
   updateRecord,
   deleteRecord,
+  getWeighbridgeFilter,
 } from "../helpers";
 
 import app from "../app";
 
 const baseTable = "Tbl_WB_Weighbridges";
 const baseFields =
-  "id, name, description, ISNULL(tolerance, 0) AS tolerance, connectKey";
+  "id, name, description, dispatchPrefix, ISNULL(tolerance, 0) AS tolerance, connectKey";
 
 export function setWeight() {
   return (req: Request, res: Response, next: Next) => {
@@ -57,12 +58,18 @@ export function query() {
     baseFields,
     { over: "id", orderBy: "name" },
     (req: Request) => {
+      var filter = getWeighbridgeFilter(req.user, "id");
+
       if (req.query.q) {
-        return `
-          name LIKE '%${req.query.q}%' OR
-          description LIKE '%${req.query.q}%'       
+        filter = `
+          ${filter} AND (
+            name LIKE '%${req.query.q}%' OR
+            description LIKE '%${req.query.q}%'
+          )       
         `;
       }
+
+      return filter;
     }
   );
 }

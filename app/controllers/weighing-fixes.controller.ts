@@ -1,8 +1,16 @@
+import { forEach } from "lodash";
 import { Request, Response, Next } from "restify";
 
 import config from "../config";
 import { LogOperationType } from "../constants";
-import { setLog, setFirmAndPeriod, respondWithResult, handleError, getRecords } from "../helpers";
+import {
+  setLog,
+  setFirmAndPeriod,
+  respondWithResult,
+  handleError,
+  getRecords,
+  getSQLDate,
+} from "../helpers";
 
 const baseTable = "Tbl_WB_{FFF}_{DD}_Weighings AS Weighing";
 
@@ -29,9 +37,16 @@ const baseFields = `
   Weighing.secondWeightDate AS lastTransactionDate,
   CL.DEFINITION_ AS clientName,
   IT.CODE AS itemCode,
-  IT.NAME AS itemName,
-  STL.AMOUNT * (STL.UINFO2 / STL.UINFO1) AS selfWeight,
-  ISNULL(WeighingFix.customsWeight, STL.AMOUNT * (STL.UINFO2 / STL.UINFO1)) AS customsWeight
+  IT.NAME AS itemName,  
+  PlanOrder.amount AS selfWeight,
+  STL.AMOUNT * (STL.UINFO2 / STL.UINFO1) AS dispatchWeight,    
+  ISNULL(WeighingFix.customsWeight, 0) AS customsWeight,
+  (
+    CASE STF.SPECODE
+      WHEN '02' THEN 'İhraç Kayıtlı'
+      ELSE 'İhracat'
+    END
+  ) AS ficheType
 `;
 
 const condition = `
@@ -40,7 +55,7 @@ const condition = `
   Weighing.[plan]=[Plan].id AND    
   OLN.LOGICALREF=PlanOrder.[order] AND  
   ORF.LOGICALREF=OLN.ORDFICHEREF AND  
-  STF.SPECODE='03' AND
+  (STF.SPECODE='02' OR STF.SPECODE='03' OR STF.SPECODE='04') AND
   STF.LOGICALREF=Weighing.syncRef AND  
   STL.STFICHEREF=Weighing.syncRef AND
   STL.ORDTRANSREF=PlanOrder.[order] AND
@@ -52,20 +67,15 @@ const condition = `
 const sort = {
   over: "Weighing.id desc",
   orderBy: "dispatchDate",
-  order: "desc"
-}
+  order: "desc",
+};
 
 export function query() {
-  return getRecords(
-    baseTable,
-    tables,
-    baseFields,
-    sort,
-    (req: Request) => {
-      var filter = condition;
+  return getRecords(baseTable, tables, baseFields, sort, (req: Request) => {
+    var filter = condition;
 
-      if (req.query.q) {
-        filter = `
+    if (req.query.q) {
+      filter = `
           ${filter} AND (
             ORF.FICHENO LIKE '%${req.query.q}%' OR        
             STF.FICHENO LIKE '%${req.query.q}%' OR        
@@ -74,11 +84,72 @@ export function query() {
             IT.NAME LIKE '%${req.query.q}%'
           )             
         `;
+    }
+
+    if (req.query.searchInfo) {
+      const searchInfo = JSON.parse(req.query.searchInfo);
+
+      const buildSearchInfo = (fields: string, value: string) => {
+        const fieldList = fields.split(",");
+
+        var orQuery = "";
+
+        forEach(fieldList, (field: string) => {
+          orQuery += (orQuery ? " OR " : "") + `${field} LIKE '%${value}%'`;
+        });
+
+        if (value) {
+          searchQuery += `${searchQuery ? " AND " : ""}(${orQuery})`;
+        }
+      };
+
+      var searchQuery = "";
+
+      buildSearchInfo("ORF.FICHENO", searchInfo.orderNr);
+      buildSearchInfo("STF.FICHENO", searchInfo.dispatchNr);
+      buildSearchInfo("CL.CODE,CL.DEFINITION_", searchInfo.client);
+      buildSearchInfo("IT.CODE,IT.NAME", searchInfo.item);
+
+      if (searchQuery) {
+        filter = `
+          (
+            ${filter}
+          ) AND (      
+            ${searchQuery}
+          )
+        `;
       }
 
-      return filter;
+      if (searchInfo.beginDate) {
+        filter += searchInfo.endDate
+          ? `
+                  AND (
+                    (
+                      CAST(STF.DATE_ AS date) BETWEEN '${getSQLDate(
+                        searchInfo.beginDate
+                      )}' AND '${getSQLDate(searchInfo.endDate)}'
+                    ) OR (
+                      CAST(STF.DATE_ AS date) BETWEEN '${getSQLDate(
+                        searchInfo.beginDate
+                      )}' AND '${getSQLDate(searchInfo.endDate)}'
+                    )
+                  )
+                `
+          : `
+                  AND  (
+                    CAST(STF.DATE_ AS date)='${getSQLDate(
+                      searchInfo.beginDate
+                    )}' OR
+                    CAST(STF.DATE_ AS date)='${getSQLDate(
+                      searchInfo.beginDate
+                    )}'
+                  )
+                `;
+      }
     }
-  );
+
+    return filter;
+  });
 }
 
 export function getCount() {
@@ -101,7 +172,7 @@ export function getCount() {
       .then((result) => result.recordset[0])
       .then(respondWithResult(res))
       .catch(handleError);
-  }
+  };
 }
 
 export function update() {
@@ -150,7 +221,7 @@ export function update() {
       })
       .then(respondWithResult(res))
       .catch(handleError);
-  }
+  };
 }
 
 export function fix() {
@@ -174,5 +245,5 @@ export function fix() {
       )
       .then(respondWithResult(res))
       .catch(handleError);
-  }
+  };
 }
