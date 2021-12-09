@@ -29,8 +29,11 @@ export enum RemStatus {
 }
 
 export enum PlanType {
-  Sales = 1,
-  Purchase = 2,
+  Domestic = 1,
+  ExportRegistered = 2,
+  Export = 3,
+  UsdInvoice = 4,
+  Purchase = 101,
 }
 
 export enum LogOperationType {

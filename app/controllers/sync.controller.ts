@@ -10,21 +10,25 @@ import { setLog, setFirmAndPeriod } from "../helpers";
 
 const got = require("got");
 
+function setSyncRef(id: number, undo: boolean = false) {
+  config.sql.query(
+    setFirmAndPeriod(
+      `
+          UPDATE
+              Tbl_WB_{FFF}_{DD}_Weighings
+          SET
+              syncRef=${undo ? 0 : -1},
+              dispatchNr=${undo ? "''" : "dispatchNr"}                
+          WHERE
+              id=${id}
+      `
+    )
+  );
+}
+
 export function init(undo: boolean = false) {
   return (req: Request, res: Response, next: Next) => {
-    config.sql.query(
-      setFirmAndPeriod(
-        `
-            UPDATE
-                Tbl_WB_{FFF}_{DD}_Weighings
-            SET
-                syncRef=${undo ? 0 : -1},
-                dispatchNr=${undo ? "''" : "dispatchNr"}                
-            WHERE
-                id=${req.params.id}
-        `
-      )
-    );
+    setSyncRef(req.params.id, undo);
 
     setLog(
       setFirmAndPeriod("Tbl_WB_{FFF}_{DD}_Weighings"),
@@ -46,7 +50,8 @@ export function insert() {
           `
                 SELECT                    
                     ORF.*,
-                    CL.CODE AS CLCODE
+                    CL.CODE AS CLCODE,
+                    CL.PROFILEID AS PROFILEID
                 FROM
                     LG_{FFF}_CLCARD AS CL,
                     LG_{FFF}_{DD}_ORFICHE AS ORF
@@ -120,26 +125,47 @@ export function insert() {
         )
       ).recordset[0];
 
-      return `${prefix}${
-        fiche ? ("000000000" + fiche.NR).slice(-9) : "000000001"
-      }`;
+      return `${prefix}${fiche ? ("000000000" + fiche.NR).slice(-9) : "000000001"
+        }`;
     };
 
     const planOrders = (
       await config.sql.query(
         setFirmAndPeriod(
           `
-          SELECT
-            PlanOrders.*
-          FROM
-            Tbl_WB_{FFF}_{DD}_PlanOrders AS PlanOrders,
-            Tbl_WB_{FFF}_{DD}_Plans AS Plans,
-            Tbl_WB_{FFF}_{DD}_Weighings AS Weighings
-          WHERE
-            PlanOrders.[plan]=Plans.id AND
-            Plans.id=Weighings.[plan] AND
-            Weighings.id=${req.params.id}
-        `
+            SELECT
+              PlanOrders.*,
+              CAST(ISNULL(XT.A_FASON, 0) AS bit) AS isContract,
+              CAST(ISNULL(XT.A_TICARI, 0) AS bit) AS isMerchant,
+              ISNULL(FCT.PROCUREINVEN, OLN.SOURCEINDEX) AS sourceIndex
+            FROM
+              Tbl_WB_{FFF}_{DD}_PlanOrders AS PlanOrders,
+              Tbl_WB_{FFF}_{DD}_Plans AS Plans,
+              Tbl_WB_{FFF}_{DD}_Weighings AS Weighings,
+
+              LG_{FFF}_{DD}_ORFLINE AS OLN
+
+              LEFT OUTER JOIN
+                LG_XT1070{DD}_{FFF} AS XT
+                  ON XT.PARLOGREF=OLN.LOGICALREF 
+                  
+              LEFT OUTER JOIN
+                LG_{FFF}_ITMFACTP AS FCT
+                  ON FCT.ITEMREF=OLN.STOCKREF               
+            WHERE
+              OLN.LOGICALREF=PlanOrders.[order] AND
+              (
+                PlanOrders.marked IS NULL OR
+                PlanOrders.marked=0
+              ) AND            
+              (
+                PlanOrders.deleteInWeighing IS NULL OR
+                PlanOrders.deleteInWeighing=0
+              ) AND
+              PlanOrders.[plan]=Plans.id AND
+              Plans.id=Weighings.[plan] AND
+              Weighings.id=${req.params.id}
+          `
         )
       )
     ).recordset;
@@ -148,6 +174,7 @@ export function insert() {
     const notes = req.body.notes || "";
 
     const isPurchase = order.TRCODE === 2;
+    const planType = +order.SPECODE;
 
     var body: any = {
       DataObjectParameter: {
@@ -205,10 +232,11 @@ export function insert() {
 
     if (!isPurchase) {
       body.EDESPATCH = 1;
+      body.EDESPATCH_PROFILEID = 1;
 
       if (order.EINVOICE === 1) {
         body.EINVOICE = 1;
-        body.EINVOICE_PROFILEID = 1;
+        body.EINVOICE_PROFILEID = order.PROFILEID;
 
         body.EINSTEAD_OF_DISPATCH = 1;
 
@@ -250,11 +278,14 @@ export function insert() {
     body.UPDCURR = 1;
     body.UPDTRCURR = 1;
 
-    body.NOTES1 = req.body.port || "";
-
-    body.NOTES2 = notes.slice(0, 49);
-    body.NOTES3 = notes.slice(49, 99);
-    body.NOTES4 = notes.slice(99, 149);
+    if (order.SPECODE === "01") {
+      body.NOTES1 = notes.slice(0, 49);
+      body.NOTES2 = notes.slice(49, 99);
+      body.NOTES3 = notes.slice(99, 149);
+      body.NOTES4 = notes.slice(149, 199);
+    } else {
+      body.NOTES1 = req.body.port || "";
+    }
 
     var items: any = [];
 
@@ -280,22 +311,60 @@ export function insert() {
           `
             )
           )
-          .then((order: any) => {
+          .then(async (order: any) => {
             const line = order.recordset[0];
 
             if (isPurchase) {
               line.SOURCEINDEX = planOrder.warehouse;
               line.SOURCECOSTGRP = planOrder.warehouse;
+            } else {
+              const warehouseMatch = (
+                await config.sql.query(
+                  `
+                    SELECT
+                      destIndex
+                    FROM
+                      Tbl_WB_WarehouseMatches
+                    WHERE
+                      planType=${planType} AND
+                      sourceType=${planOrder.isContract ? 1 : planOrder.isMerchant ? 2 : 0
+                  } AND
+                      sourceIndex=${planOrder.sourceIndex}
+                  `
+                )
+              ).recordset;
+
+              if (warehouseMatch[0]) {
+                line.SOURCEINDEX = warehouseMatch[0].destIndex;
+                line.SOURCECOSTGRP = line.SOURCEINDEX;
+              } else {
+                line.SOURCEINDEX = planOrder.sourceIndex;
+                line.SOURCECOSTGRP = planOrder.sourceIndex;
+              }
+
+              config.sql.query(
+                setFirmAndPeriod(
+                  `
+                    UPDATE
+                      LG_{FFF}_{DD}_ORFLINE
+                    SET
+                      SOURCEINDEX=${line.SOURCEINDEX},
+                      SOURCECOSTGRP=${line.SOURCEINDEX}
+                    WHERE
+                      LOGICALREF=${planOrder.order}
+                  `
+                )
+              );
             }
 
             items.push({
               TYPE: 0,
               MASTER_CODE: line.ITEMCODE,
-              AUXIL_CODE: planOrder.bundleCount.toString(),
+              AUXIL_CODE: planOrder.realBundleCount.toString(),
               ORDER_REFERENCE: line.LOGICALREF,
               SOURCEINDEX: line.SOURCEINDEX,
               SOURCECOSTGRP: line.SOURCECOSTGRP,
-              QUANTITY: planOrder.amount / (line.UINFO2 / line.UINFO1),
+              QUANTITY: planOrder.realAmount / (line.UINFO2 / line.UINFO1),
               PRICE: line.PRICE,
               CURR_TRANSACTION: line.TRCURR,
               TC_XRATE: line.TRRATE,
@@ -334,12 +403,10 @@ export function insert() {
                       UPDATE
                           Tbl_WB_{FFF}_{DD}_Weighings
                       SET
-                          dispatchNr='${
-                            isPurchase ? req.body.doCode : data.body.NUMBER
-                          }',
-                          syncRef=${
-                            data.body ? data.body.INTERNAL_REFERENCE : 0
-                          }
+                          dispatchNr='${isPurchase ? req.body.doCode : data.body.NUMBER
+              }',
+                          syncRef=${data.body ? data.body.INTERNAL_REFERENCE : 0
+              }
                       WHERE
                           id=${req.params.id}
                   `
@@ -360,11 +427,10 @@ export function insert() {
                     SELECT
                       STF.LOGICALREF,
                       '${req.body.port || ""}',
-                      ${
-                        isPurchase
-                          ? "Drivers.name + ' (' + Vehicles.plateNr + ')'"
-                          : "Carriers.TITLE"
-                      }
+                      ${isPurchase
+                  ? "Drivers.name + ' (' + Vehicles.plateNr + ')'"
+                  : "Carriers.TITLE"
+                }
                     FROM
                       LG_{FFF}_{DD}_STFICHE AS STF,
                       Tbl_WB_{FFF}_{DD}_Weighings AS Weighings
@@ -401,18 +467,22 @@ export function insert() {
                     A_CBKS,
                     A_RNK,
                     A_JUT,
-                    A_TAKOZ
+                    A_TAKOZ,
+                    A_FASON,
+                    A_TICARI
                   )
                   SELECT
                     STL.LOGICALREF,
                     0,
-                    PlanOrders.bundleWeight,
-                    CEILING(PlanOrders.bundleCount),
+                    PlanOrders.realBundleWeight,
+                    CEILING(PlanOrders.realBundleCount),
                     ISNULL(XT.A_LOT, ''),
                     ISNULL(XT.A_CBKS, 0),
                     ISNULL(XT.A_RNK, ''),
                     ISNULL(XT.A_JUT, ''),
-                    ISNULL(XT.A_TAKOZ, '')
+                    ISNULL(XT.A_TAKOZ, ''),
+                    ISNULL(XT.A_FASON, 0),
+                    ISNULL(XT.A_TICARI, 0)                    
                   FROM
                     LG_{FFF}_{DD}_STLINE AS STL,
                     LG_{FFF}_{DD}_STFICHE AS STF,
@@ -428,7 +498,7 @@ export function insert() {
                     STF.FICHENO='${body.NUMBER}' AND 
                     PlanOrders.[plan]=Plans.id AND
                     Plans.id=Weighings.[plan] AND
-                    Plans.planType=${PlanType.Sales} AND
+                    Plans.planType<>${PlanType.Purchase} AND
                     Weighings.id=${req.params.id}          
               `
               )
@@ -436,8 +506,11 @@ export function insert() {
           }
 
           res.json(data.body);
-        } catch (e) {
-          next(new restifyErrors.InternalServerError(e));
+        } catch (error: any) {
+          setSyncRef(req.params.id, true);
+
+          res.status(400);
+          res.send(error.response.body);
         }
       }
     );
@@ -491,8 +564,7 @@ export function remove() {
         }
 
         await got.delete(
-          `${config.erpServiceUrl}/api/v1/${
-            dispatch.TRCODE === 1 ? "purchaseDispatches" : "salesDispatches"
+          `${config.erpServiceUrl}/api/v1/${dispatch.TRCODE === 1 ? "purchaseDispatches" : "salesDispatches"
           }/${weighing.syncRef}`,
           {
             headers: {
@@ -503,8 +575,9 @@ export function remove() {
       }
 
       next();
-    } catch (e) {
-      next(new restifyErrors.InternalServerError(e));
+    } catch (error: any) {
+      res.status(400);
+      res.send(error.response.body);
     }
   };
 }

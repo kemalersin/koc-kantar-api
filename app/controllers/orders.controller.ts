@@ -1,5 +1,6 @@
 import { forEach } from "lodash";
 import { Request } from "restify";
+import { PlanType } from "../constants";
 
 import { getRecords } from "../helpers";
 
@@ -18,7 +19,12 @@ const tables = `
     (
       SELECT
         PO2.[order],
-        SUM(PO2.amount) AS amount
+        SUM(
+          CASE ISNULL(PO2.realAmount, 0)
+            WHEN 0 THEN PO2.planAmount
+            ELSE PO2.realAmount
+          END
+        ) AS amount
       FROM
         Tbl_WB_{FFF}_{DD}_PlanOrders AS PO1
         JOIN Tbl_WB_{FFF}_{DD}_Plans AS PLN
@@ -27,20 +33,33 @@ const tables = `
           ON PO2.[order]=PO1.[order] AND PO2.[plan]=PO1.[plan]
       WHERE
         (
-            PLN.status IN (1, 2) AND (
-            PO2.marked IS NULL OR
-            PO2.marked=0
-          )
-        ) OR (
-          PLN.status=3 AND
-          PLN.id NOT IN (
+          PO1.marked IS NULL OR
+          PO1.marked=0
+        ) AND (
+          PO1.deleteInWeighing IS NULL OR
+          PO1.deleteInWeighing=0
+        ) AND       
+        (            
+          PO2.[order] IN (
             SELECT
-              [plan]
+              LOGICALREF
             FROM
-              Tbl_WB_{FFF}_{DD}_Weighings
+              LG_{FFF}_{DD}_ORFLINE
             WHERE
-              syncRef IS NOT NULL AND
-              syncRef>0
+              LOGICALREF=PO2.[order]
+          )
+        ) AND (
+          PLN.status IN (1, 2) OR (
+            PLN.status=3 AND
+            PLN.id NOT IN (
+              SELECT
+                [plan]
+              FROM
+                Tbl_WB_{FFF}_{DD}_Weighings
+              WHERE
+                syncRef IS NOT NULL AND
+                syncRef>0
+            )
           )
         )
       GROUP BY
@@ -62,32 +81,42 @@ const fields = `
   ITM.NAME AS [item.name],    
   WHS.NR AS [warehouse.id],
   WHS.NAME AS [warehouse.name],
-  (OLN.AMOUNT * OLN.UINFO2/OLN.UINFO1) AS amount,
-  (OLN.SHIPPEDAMOUNT * OLN.UINFO2/OLN.UINFO1) AS shippedAmount,           
+
+  (OLN.AMOUNT * OLN.UINFO2/OLN.UINFO1) AS orderAmount,
+  (OLN.SHIPPEDAMOUNT * OLN.UINFO2/OLN.UINFO1) AS shippedAmount,  
+  (
+    CASE ISNULL(XT.A_BAGS, 0)
+      WHEN 0 THEN 1
+      ELSE XT.A_BAGS
+    END
+  ) AS orderBundleCount,  
+
   OLN.PRICE AS price,
   OLN.TOTAL AS total,
-  (
-    CASE ISNULL(XT.A_BAGA, 0)
-      WHEN 0 THEN 1
-      ELSE XT.A_BAGA
-    END
-  ) AS bundleWeight,
-  CEILING((
-    (OLN.AMOUNT - OLN.SHIPPEDAMOUNT) * OLN.UINFO2/OLN.UINFO1
-  ) - ISNULL(planOrders.amount, 0)) AS remAmount, 
+
+  ROUND(
+    ((OLN.AMOUNT - OLN.SHIPPEDAMOUNT) * OLN.UINFO2/OLN.UINFO1) -
+    ISNULL(planOrders.amount, 0), 1
+  ) AS planAmount, 
   (
     CASE ISNULL(XT.A_BAGA, 0)
       WHEN 0 THEN ISNULL(XT.A_BAGS, 1)
       ELSE
         CEILING(
           (
-            (
-              (OLN.AMOUNT - OLN.SHIPPEDAMOUNT) * OLN.UINFO2/OLN.UINFO1
-            ) - ISNULL(planOrders.amount, 0)
+            ((OLN.AMOUNT - OLN.SHIPPEDAMOUNT) * OLN.UINFO2/OLN.UINFO1) -
+            ISNULL(planOrders.amount, 0)
           ) / XT.A_BAGA
         )
     END    
-  ) AS bundleCount,
+  ) AS planBundleCount, 
+  (
+    CASE ISNULL(XT.A_BAGA, 0)
+      WHEN 0 THEN 1
+      ELSE XT.A_BAGA
+    END
+  ) AS planBundleWeight,
+     
   XT.A_LOT AS lot
 `;
 
@@ -99,7 +128,7 @@ const condition = `
   ITM.LOGICALREF=OLN.STOCKREF AND
   OLN.CANCELLED=0 AND
   OLN.CLOSED=0 AND
-  ((OLN.AMOUNT-OLN.SHIPPEDAMOUNT) * OLN.UINFO2/OLN.UINFO1) - ISNULL(planOrders.amount, 0)>0 AND
+  ((OLN.AMOUNT-OLN.SHIPPEDAMOUNT) * OLN.UINFO2/OLN.UINFO1) - ISNULL(planOrders.amount, 0)>0.001 AND
   WHS.NR=OLN.SOURCEINDEX AND
   WHS.FIRMNR={FFF} 
 `;
@@ -114,19 +143,24 @@ export function query() {
     var filter = condition;
 
     if (req.query) {
+      filter = +req.query.orderType === PlanType.Purchase ?
+        `
+          ${filter} AND ORF.TRCODE=2
+        ` :
+        `
+          ${filter} AND
+          ORF.SPECODE='0${req.query.orderType}'
+        `;
+
       filter = `    
-        ${filter} AND (
-          ORF.TRCODE=${req.query.orderType} AND
+        ${filter} AND
           OLN.LOGICALREF NOT IN (${req.query.exclusion || 0})
-        )
       `;
 
       if (+req.query.clientId) {
         filter = `
           ${filter} AND
-          (
             ORF.CLIENTREF=${req.query.clientId}    
-          )
         `;     
       } 
 

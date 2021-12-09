@@ -18,12 +18,23 @@ import {
   setFirmAndPeriod,
   handleError,
 } from "../helpers";
-import { forEach } from "lodash";
+import { get } from "lodash";
 
 const baseTable = "Tbl_WB_{FFF}_{DD}_Plans AS [Plan]";
 
 const tables = `
   ${baseTable}
+  LEFT OUTER JOIN
+    (
+      SELECT
+        [plan],
+        SUM(planAmount) AS planAmount
+      FROM
+        Tbl_WB_{FFF}_{DD}_PlanOrders
+      GROUP BY
+        [plan]
+    ) AS PlanOrders
+      ON PlanOrders.[plan]=[Plan].id
   LEFT OUTER JOIN
     LG_{FFF}_CLCARD AS Client ON Client.LOGICALREF=[Plan].client
   LEFT OUTER JOIN
@@ -46,6 +57,8 @@ const baseFields = `
     [Plan].parent AS parent,    
     [Plan].hasChild AS hasChild,
     [Plan].notes AS notes,
+    [Plan].createInWeighing AS createInWeighing,
+    PlanOrders.planAmount AS planAmount,
     Client.LOGICALREF AS [client.id],
     Client.CODE AS [client.code],
     Client.DEFINITION_ AS [client.name],  
@@ -90,7 +103,7 @@ const updateFields = `
   `;
 
 const sort = {
-  over: "[Plan].parent, [Plan].planDate desc, [Plan].approveDate desc",
+  over: "[Plan].planDate desc, [Plan].approveDate desc",
   orderBy: "planNr",
   order: "desc",
 };
@@ -119,109 +132,233 @@ async function createPlanNr() {
 }
 
 export function updatePlanAndVehicleEntranceStatus(
-  tableName: string = "Plans"
+  tableName: string = "Plans",
+  remove?: boolean
 ) {
   return async (req: Request, next: Next, cb: Function) => {
     const id = req.params.id || 0;
-    const vehicleEntrance = req.body?.vehicleEntrance || 0;
+
+    const vehicleEntrance =
+      get(req.body, "vehicleEntrance.id") ||
+      get(req.body, "vehicleEntrance") ||
+      0;
 
     if (id) {
       const planCondition =
         tableName === "Plans"
           ? "1=1"
           : setFirmAndPeriod(`
-            id<>(
-              SELECT
-                ISNULL(vehicleEntrance, 0)  
-              FROM
-                Tbl_WB_{FFF}_{DD}_Plans
-              WHERE
-                id=(
-                  SELECT
-                    [plan]
-                  FROM
-                    Tbl_WB_{FFF}_{DD}_Weighings
-                  WHERE
-                    id=${id}
-                )
-            )
-          `);
+              id<>(
+                SELECT
+                  ISNULL(vehicleEntrance, 0)  
+                FROM
+                  Tbl_WB_{FFF}_{DD}_Plans
+                WHERE
+                  id=(
+                    SELECT
+                      [plan]
+                    FROM
+                      Tbl_WB_{FFF}_{DD}_Weighings
+                    WHERE
+                      id=${id}
+                  )
+              )
+            `);
 
-      await config.sql.query(
-        setFirmAndPeriod(
-          `
-          UPDATE
-            Tbl_WB_VehicleEntrances
-          SET
-            [status]=${VehicleStatus.Pending}
-          WHERE
-            id=(
-              SELECT
-                vehicleEntrance
-              FROM
-                Tbl_WB_{FFF}_{DD}_${tableName}
-              WHERE
-                id=${id}
-            ) AND
-            ${planCondition}
-        `
-        )
-      );
-    }
-
-    if (vehicleEntrance) {
-      await config.sql.query(
-        `
-        UPDATE
-          Tbl_WB_VehicleEntrances
-        SET
-          status=${VehicleStatus.Used},
-          approveDate=GETDATE()
-        WHERE
-          id=${vehicleEntrance}      
-      `
-      );
-    }
-
-    if (id && tableName === "Weighings") {
       await config.sql.query(
         setFirmAndPeriod(
           `
             UPDATE
-              Tbl_WB_{FFF}_{DD}_Plans
+              Tbl_WB_VehicleEntrances
             SET
-              [status]=${PlanStatus.Approved},
-              vehicleEntrance=Weighings.vehicleEntrance
-            FROM
-              Tbl_WB_{FFF}_{DD}_Plans AS Plans,
-              Tbl_WB_{FFF}_{DD}_Weighings AS Weighings
-            WHERE
-              Weighings.id=${id} AND
-              Plans.id=Weighings.[plan]
-          `
-        )
-      );
-
-      config.sql.query(
-        setFirmAndPeriod(
-          `
-            UPDATE
-              Tbl_WB_{FFF}_{DD}_Plans
-            SET
-              status=${PlanStatus.Used},
-              approveDate=GETDATE()
+              [status]=${VehicleStatus.Pending}
             WHERE
               id=(
                 SELECT
-                  [plan]
+                  vehicleEntrance
                 FROM
-                  Tbl_WB_{FFF}_{DD}_Weighings
+                  Tbl_WB_{FFF}_{DD}_${tableName}
                 WHERE
-                  id=${id} AND
-                  ${req.body ? req.body.secondWeight || 0 : 0}<>0
-              )
-          `
+                  id=${id}
+              ) AND
+              ${planCondition}
+        `
         )
+      );
+    }
+
+    if (tableName === "Weighings") {
+      if (id) {
+        if (remove) {
+          const weighingCondition = `
+            (
+              SELECT
+                [plan]
+              FROM
+                Tbl_WB_{FFF}_{DD}_Weighings
+              WHERE
+                id=${id}
+            )        
+          `;
+
+          const planCondition = `
+            [plan] IN (
+              SELECT
+                id
+              FROM
+                Tbl_WB_{FFF}_{DD}_Plans
+              WHERE
+                id=${weighingCondition}
+            )            
+          `;
+
+          await config.sql.query(
+            setFirmAndPeriod(
+              `
+                BEGIN
+                  UPDATE
+                    Tbl_WB_VehicleEntrances
+                  SET
+                    status=${VehicleStatus.Pending}                    
+                  FROM
+                    Tbl_WB_VehicleEntrances AS VehicleEntrance,
+                    Tbl_WB_{FFF}_{DD}_Plans AS [Plans]
+                  WHERE
+                    VehicleEntrance.id=[Plans].vehicleEntrance AND
+                    [Plans].id=${weighingCondition}
+
+                  UPDATE
+                    Tbl_WB_{FFF}_{DD}_Plans
+                  SET
+                    status=${PlanStatus.Pending},
+                    vehicleEntrance=NULL
+                  WHERE
+                    id=${weighingCondition}                    
+
+                  DELETE FROM
+                    Tbl_WB_{FFF}_{DD}_Plans
+                  WHERE
+                    createInWeighing=1 AND
+                    id=${weighingCondition}
+
+                  DELETE FROM
+                    Tbl_WB_{FFF}_{DD}_PlanOrders
+                  WHERE
+                    createInWeighing=1 AND
+                    ${planCondition}   
+                    
+                  UPDATE
+                    Tbl_WB_{FFF}_{DD}_PlanOrders
+                  SET
+                    deleteInWeighing=0
+                  WHERE
+                    deleteInWeighing=1 AND
+                    ${planCondition}  
+                END
+              `
+            )
+          );
+        } else {
+          await config.sql.query(
+            setFirmAndPeriod(
+              `
+                BEGIN
+                  UPDATE
+                    Tbl_WB_VehicleEntrances
+                  SET
+                    status=${VehicleStatus.Pending}
+                  FROM
+                    Tbl_WB_VehicleEntrances AS VehicleEntrances,
+                    Tbl_WB_{FFF}_{DD}_Plans AS Plans,
+                    Tbl_WB_{FFF}_{DD}_Weighings AS Weighings              
+                  WHERE                
+                    Weighings.id=${id} AND                
+                    VehicleEntrances.id<>${vehicleEntrance} AND            
+                    Plans.id=Weighings.[plan] AND              
+                    VehicleEntrances.id=Plans.vehicleEntrance
+
+                  UPDATE
+                    Tbl_WB_{FFF}_{DD}_Plans
+                  SET
+                    [status]=${PlanStatus.Approved},
+                    vehicleEntrance=${vehicleEntrance || "NULL"}
+                  FROM
+                    Tbl_WB_{FFF}_{DD}_Plans AS Plans,
+                    Tbl_WB_{FFF}_{DD}_Weighings AS Weighings
+                  WHERE
+                    Weighings.id=${id} AND
+                    Plans.id=Weighings.[plan]
+                END
+              `
+            )
+          );
+
+          config.sql.query(
+            setFirmAndPeriod(
+              `
+                UPDATE
+                  Tbl_WB_{FFF}_{DD}_Plans
+                SET
+                  status=${PlanStatus.Used},
+                  approveDate=GETDATE()
+                WHERE
+                  id=(
+                    SELECT
+                      [plan]
+                    FROM
+                      Tbl_WB_{FFF}_{DD}_Weighings
+                    WHERE
+                      id=${id} AND
+                      ${req.body ? req.body.secondWeight || 0 : 0}<>0
+                  )
+              `
+            )
+          );
+        }
+      } else {
+        const plan = get(req.body, "[plan]", 0);
+
+        if (plan) {
+          await config.sql.query(
+            setFirmAndPeriod(
+              `
+                BEGIN                
+                  UPDATE
+                    Tbl_WB_VehicleEntrances
+                  SET
+                    status=${VehicleStatus.Pending}   
+                  FROM
+                    Tbl_WB_VehicleEntrances AS VehicleEntrance,
+                    Tbl_WB_{FFF}_{DD}_Plans AS [Plan]
+                  WHERE
+                    VehicleEntrance.id=[Plan].vehicleEntrance AND
+                    [Plan].id=${plan}
+
+                  UPDATE
+                    Tbl_WB_{FFF}_{DD}_Plans  
+                  SET
+                    vehicleEntrance=${vehicleEntrance || "NULL"}
+                  WHERE
+                    id=${plan}
+                END
+              `
+            )
+          );
+        }
+      }
+    }
+
+    if (vehicleEntrance && !remove) {
+      config.sql.query(
+        `
+          UPDATE
+            Tbl_WB_VehicleEntrances
+          SET
+            status=${VehicleStatus.Used},
+            approveDate=GETDATE()
+          WHERE
+            id=${vehicleEntrance}      
+        `
       );
     }
 
@@ -239,10 +376,16 @@ export function beforeUpsert() {
       return next();
     }
 
-    req.body.status = PlanStatus.Pending;
-    req.body.planDate = new Date();
+    req.body.status = req.body.createInWeighing
+      ? PlanStatus.Approved
+      : PlanStatus.Pending;
 
+    req.body.planDate = new Date();
     req.body.planNr = await createPlanNr();
+
+    if (req.body.createInWeighing) {
+      req.body.approveDate = new Date();
+    }
 
     next();
   };
@@ -265,7 +408,7 @@ export function query() {
           )
         )      
       `
-      : (searchInfo && searchInfo.includeSplit === "true")
+      : searchInfo && searchInfo.includeSplit === "true"
       ? "1=1"
       : `
         (
@@ -561,7 +704,7 @@ export function split() {
                 originalAmount>${splitAmount} AND
                 FLOOR(originalAmount/${splitAmount})<>0 AND
                 (
-                  amount-
+                  planAmount-
                   FLOOR(originalAmount/${splitAmount})
                 )>=FLOOR(originalAmount/${splitAmount})               
             `
@@ -596,9 +739,15 @@ export function split() {
                     UPDATE
                       Tbl_WB_{FFF}_{DD}_PlanOrders
                     SET
-                      originalAmount=amount,
-                      bundleCount=CEILING(amount/bundleWeight),
-                      originalBundleCount=CEILING(amount/bundleWeight)
+                      originalAmount=planAmount,
+                      originalBundleWeight=planBundleWeight,  
+
+                      planBundleCount=CEILING(planAmount/planBundleWeight),                      
+                      originalBundleCount=CEILING(planAmount/planBundleWeight),
+
+                      realAmount=planAmount,
+                      realBundleCount=CEILING(planAmount/planBundleWeight),
+                      realBundleWeight=planAmount/CEILING(planAmount/planBundleWeight)
                     WHERE
                       [plan]=${req.params.id} OR
                       [plan] IN (
@@ -687,17 +836,22 @@ export function split() {
                   (
                     [plan],
                     [order],
-                    amount,
-                    bundleCount,                    
-                    bundleWeight,
-                    marked
+                    planAmount,
+                    planBundleCount,                    
+                    planBundleWeight,
+                    marked,
+                    createInWeighing,
+                    deleteInWeighing
+
                   )  
                   SELECT
                     [Plan].id,
                     PlanOrder.[order],
                     FLOOR(PlanOrder.originalAmount/${splitAmount}),
-                    CEILING(FLOOR(PlanOrder.originalAmount/${splitAmount})/PlanOrder.bundleWeight),
-                    PlanOrder.bundleWeight,                 
+                    CEILING(FLOOR(PlanOrder.originalAmount/${splitAmount})/PlanOrder.planBundleWeight),
+                    PlanOrder.planBundleWeight,                 
+                    0,
+                    0,
                     0
                   FROM
                     Tbl_WB_{FFF}_{DD}_Plans AS [Plan],                  
@@ -717,10 +871,10 @@ export function split() {
                 UPDATE
                   Tbl_WB_{FFF}_{DD}_PlanOrders
                 SET
-                  amount=amount-FLOOR(originalAmount/${splitAmount})
+                  planAmount=planAmount-FLOOR(originalAmount/${splitAmount})
                 WHERE
                   [plan]=${req.params.id} AND
-                  amount>FLOOR(originalAmount/${splitAmount})
+                  planAmount>FLOOR(originalAmount/${splitAmount})
               `
             )
           );
@@ -739,8 +893,9 @@ export function split() {
           UPDATE
             Tbl_WB_{FFF}_{DD}_PlanOrders
           SET
-            originalAmount=amount,
-            originalBundleCount=bundleCount
+            originalAmount=planAmount,
+            originalBundleCount=planBundleCount,
+            originalBundleWeight=planBundleWeight
           WHERE
             [plan]=${req.params.id}
         `

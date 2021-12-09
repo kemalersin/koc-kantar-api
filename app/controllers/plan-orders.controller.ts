@@ -14,6 +14,7 @@ const tables = `
   ${baseTable},  
   Tbl_WB_{FFF}_{DD}_Plans AS [Plan],
   L_CAPIWHOUSE AS WHS,
+  LG_{FFF}_CLCARD AS CL,
   LG_{FFF}_ITEMS AS ITM,
   LG_{FFF}_{DD}_ORFICHE AS ORF,
   LG_{FFF}_{DD}_ORFLINE AS OLN
@@ -25,10 +26,12 @@ const tables = `
 const fields = `
   OLN.LOGICALREF AS id,
   ORF.FICHENO AS orderNr,
+  CL.LOGICALREF AS [client.id],  
+  CL.CODE AS [client.code],  
+  CL.DEFINITION_ AS [client.name],    
   ITM.LOGICALREF AS [item.id],  
   ITM.CODE AS [item.code],  
   ITM.NAME AS [item.name],  
-  PlanOrder.amount AS remAmount,  
   (
     CASE
       WHEN
@@ -37,10 +40,36 @@ const fields = `
         ELSE      
           (OLN.AMOUNT - OLN.SHIPPEDAMOUNT)*OLN.UINFO2/OLN.UINFO1
       END
-  ) AS amount,
+  ) AS orderAmount,  
+  (OLN.SHIPPEDAMOUNT * OLN.UINFO2/OLN.UINFO1) AS shippedAmount, 
+  (
+    CASE ISNULL(XT.A_BAGS, 0)
+      WHEN 0 THEN 1
+      ELSE XT.A_BAGS
+    END
+  ) AS orderBundleCount,  
+  (
+    CASE ISNULL(XT.A_BAGA, 0)
+      WHEN 0 THEN 1
+      ELSE XT.A_BAGA
+    END
+  ) AS orderBundleWeight, 
+  
+  PlanOrder.id AS planOrderId,
+  PlanOrder.createInWeighing AS createInWeighing,
+  PlanOrder.deleteInWeighing AS deleteInWeighing,
 
-  (OLN.SHIPPEDAMOUNT * OLN.UINFO2/OLN.UINFO1) AS shippedAmount,  
+  PlanOrder.planAmount AS planAmount,
+  (
+    CASE ISNULL(PlanOrder.realAmount, 0)
+      WHEN 0 THEN PlanOrder.planAmount
+    ELSE
+      PlanOrder.realAmount
+    END
+  ) realAmount,   
+
   XT.A_LOT AS lot,
+
   ISNULL(PlanOrder.warehouse, WHS.NR) AS [warehouse.id],
   WHS.NAME AS [warehouse.name]
 `;
@@ -48,7 +77,7 @@ const fields = `
 const fieldsForPlan = `
   (
     CASE WHEN
-      ISNULL([planOrder].bundleCount, 0)=0 THEN
+      ISNULL([planOrder].planBundleCount, 0)=0 THEN
         (
           CASE ISNULL(XT.A_BAGA, 0)
             WHEN 0 THEN 1
@@ -56,32 +85,50 @@ const fieldsForPlan = `
           END
         )
       ELSE
-        [planOrder].bundleWeight
+        [planOrder].planBundleWeight
     END  
-  ) AS bundleWeight,
+  ) AS planBundleWeight,
   (
     CASE WHEN
-      ISNULL([planOrder].bundleCount, 0)=0 THEN
-        [planOrder].amount / (
+      ISNULL([planOrder].planBundleCount, 0)=0 THEN
+        [planOrder].planAmount / (
           CASE ISNULL(XT.A_BAGA, 0)
             WHEN 0 THEN 1
             ELSE XT.A_BAGA
           END
         )
       ELSE
-        [planOrder].bundleCount  
+        [planOrder].planBundleCount  
       END  
-  ) AS bundleCount
+  ) AS planBundleCount
 `;
 
 const fieldsForWeighing = `
-  PlanOrder.bundleWeight AS bundleWeight,
-  PlanOrder.bundleCount AS bundleCount
+  PlanOrder.planBundleCount AS planBundleCount,
+  PlanOrder.planBundleWeight AS planBundleWeight,  
+  (
+    CASE ISNULL(PlanOrder.realBundleCount, 0)
+      WHEN 0 THEN PlanOrder.planBundleCount
+    ELSE
+      PlanOrder.realBundleCount
+    END
+  ) realBundleCount,
+  (
+    CASE ISNULL(PlanOrder.realBundleWeight, 0)
+      WHEN 0 THEN PlanOrder.planBundleWeight
+    ELSE
+      PlanOrder.realBundleWeight
+    END
+  ) realBundleWeight
 `;
 
 const condition = `
-  PlanOrder.marked=0 AND
+  (
+    PlanOrder.marked IS NULL OR
+    PlanOrder.marked=0
+  ) AND
   [Plan].id=PlanOrder.[plan] AND
+  CL.LOGICALREF=ORF.CLIENTREF AND  
   OLN.LOGICALREF=PlanOrder.[order] AND
   ORF.LOGICALREF=OLN.ORDFICHEREF AND             
   ITM.LOGICALREF=OLN.STOCKREF AND
@@ -91,18 +138,29 @@ const condition = `
 
 export function query() {
   return (req: Request, res: Response, next: Next) => {
+    const forWeighing = req.query.forWeighing === "true";
+
     const _fields = `
-      ${fields}, ${req.query.forWeighing === "true" ? fieldsForWeighing : fieldsForPlan
-      }
+      ${fields}, ${forWeighing ? fieldsForWeighing : fieldsForPlan}
     `;
 
     getRecords(
       baseTable,
       tables,
       _fields,
-      { over: "PlanOrder.id", orderBy: "id", disablePaging: true },
+      { over: "PlanOrder.id", orderBy: "planOrderId", disablePaging: true },
       (req: Request) => {
         var filter = condition;
+
+        if (forWeighing) {
+          filter = `
+            ${filter} AND
+            (
+              deleteInWeighing IS NULL OR
+              deleteInWeighing=0
+            )
+          `;
+        }
 
         filter = `
           ${filter} AND
@@ -117,27 +175,56 @@ export function query() {
 
 export function clean() {
   return (req: Request, res: Response, next: Next) => {
+    const planId = req.params.planId;
+
     const query =
       req.query.clear === "true"
         ? setFirmAndPeriod(
-          `
+            `
               DELETE FROM
                 Tbl_WB_{FFF}_{DD}_PlanOrders
               WHERE
-                marked=1 AND
-                [plan]=${req.params.planId}
+                marked=1 AND                                
+                [plan]=${planId} AND (
+                  createInWeighing=1 OR
+                  deleteInWeighing=0
+                )
             `
-        )
+          )
         : setFirmAndPeriod(
-          `
-              UPDATE
-                Tbl_WB_{FFF}_{DD}_PlanOrders
-              SET
-                marked=0
-              WHERE
-                [plan]=${req.params.planId}
             `
-        );
+              BEGIN
+                UPDATE
+                  Tbl_WB_{FFF}_{DD}_PlanOrders
+                SET
+                  marked=0
+                WHERE
+                  [plan]=${planId}  
+
+                UPDATE
+                  Tbl_WB_{FFF}_{DD}_PlanOrders
+                SET
+                  deleteInWeighing=0 
+                FROM  
+                  Tbl_WB_{FFF}_{DD}_PlanOrders AS PlanOrder
+                WHERE
+                  PlanOrder.createInWeighing=1
+                  PlanOrder.[plan]=${planId} AND
+                  PlanOrder.[plan]=(
+                    SELECT
+                      [plan]
+                    FROM
+                      Tbl_WB_{FFF}_{DD}_Weighings
+                    WHERE
+                      [plan]=PlanOrder.[plan] AND
+                      (
+                        synced IS NULL OR
+                        synced<=0
+                      )      
+                  )
+              END
+            `
+          );
 
     config.sql.query(query).then(respondWithResult(res)).catch(handleError);
   };
@@ -159,35 +246,64 @@ export function upsert() {
                 Tbl_WB_{FFF}_{DD}_PlanOrders
               WHERE
                 [plan]=${plan.id} AND
-                [order]=${order.id}
+                [order]=${order.id} AND
+                (
+                  marked IS NULL OR
+                  marked=0
+                ) AND            
+                (
+                  deleteInWeighing IS NULL OR
+                  deleteInWeighing=0
+                )
             ) IS NULL
               INSERT INTO
                 Tbl_WB_{FFF}_{DD}_PlanOrders
                 (
                   [plan],
                   [order],
-                  amount,
-                  bundleWeight,
-                  bundleCount,
+                  planAmount,
+                  planBundleCount,                  
+                  planBundleWeight, 
+                  realAmount,
+                  realBundleCount,                  
+                  realBundleWeight,                                    
+                  createInWeighing,
                   warehouse,
-                  marked
+                  marked,
+                  deleteInWeighing                  
                 )
                 VALUES (
                   ${plan.id},
                   ${order.id},
-                  ${order.remAmount || 0},
-                  ${order.bundleWeight},                
-                  ${order.bundleCount},        
+                  ${order.planAmount || 0},                  
+                  ${order.planBundleCount},    
+                  ${order.planBundleWeight},          
+                  ${order.realAmount || order.planAmount},                  
+                  ${order.realBundleCount || order.planBundleCount},    
+                  ${
+                    order.realBundleWeight || order.planBundleWeight
+                  },                                               
+                  ${order.createInWeighing ? 1 : 0},
                   ${order.warehouse.id},          
+                  0,
                   0
                 )
             ELSE
               UPDATE
                 Tbl_WB_{FFF}_{DD}_PlanOrders
               SET
-                  amount=${order.remAmount || "amount"},
-                  bundleWeight=${order.bundleWeight},
-                  bundleCount=${order.bundleCount},
+                  planAmount=${
+                    order.planAmount || "planAmount"
+                  },                  
+                  planBundleCount=${order.planBundleCount},
+                  planBundleWeight=${order.planBundleWeight},   
+                  realAmount=${
+                    order.realAmount || "realAmount"
+                  },                  
+                  realBundleCount=${order.realBundleCount || "realBundleCount"},
+                  realBundleWeight=${
+                    order.realBundleWeight || "realBundleWeight"
+                  },                                  
                   warehouse=${order.warehouse.id}
               WHERE
                   [plan]=${plan.id} AND
@@ -202,6 +318,8 @@ export function upsert() {
 
 export function remove(markAll: boolean = false) {
   return (req: Request, res: Response, next: Next) => {
+    const fromWeighing = req.query.fromWeighing === "true";
+
     config.sql
       .query(
         setFirmAndPeriod(
@@ -209,7 +327,8 @@ export function remove(markAll: boolean = false) {
             UPDATE
               Tbl_WB_${config.erpFirmNr}_${config.erpPeriodNr}_PlanOrders
             SET
-              marked=1
+              marked=${fromWeighing ? 0 : 1},
+              deleteInWeighing=${fromWeighing ? 1 : 0}
             WHERE            
               [plan]=${req.params.planId} AND (
                 '${markAll.toString()}'='true' OR

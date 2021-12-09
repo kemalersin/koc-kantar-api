@@ -50,7 +50,12 @@ const condition = `
           (
             SELECT
               PO2.[order],
-              SUM(PO2.amount) AS amount
+              SUM(
+                CASE ISNULL(PO2.realAmount, 0)
+                  WHEN 0 THEN PO2.planAmount
+                  ELSE PO2.realAmount
+                END
+              ) AS amount
             FROM
               Tbl_WB_{FFF}_{DD}_PlanOrders AS PO1
               JOIN Tbl_WB_{FFF}_{DD}_Plans AS PLN
@@ -59,20 +64,33 @@ const condition = `
                 ON PO2.[order]=PO1.[order] AND PO2.[plan]=PO1.[plan]
             WHERE
               (
-                  PLN.status IN (1, 2) AND (
-                  PO2.marked IS NULL OR
-                  PO2.marked=0
-                )
-              ) OR (
-                PLN.status=3 AND
-                PLN.id NOT IN (
+                PO1.marked IS NULL OR
+                PO1.marked=0
+              ) AND (
+                PO1.deleteInWeighing IS NULL OR
+                PO1.deleteInWeighing=0
+              ) AND             
+              (
+                PO2.[order] IN (
                   SELECT
-                    [plan]
+                    LOGICALREF
                   FROM
-                    Tbl_WB_{FFF}_{DD}_Weighings
+                    LG_{FFF}_{DD}_ORFLINE
                   WHERE
-                    syncRef IS NOT NULL AND
-                    syncRef>0
+                    LOGICALREF=PO2.[order]
+                )
+              ) AND (            
+                PLN.status IN (1, 2) OR (
+                  PLN.status=3 AND
+                  PLN.id NOT IN (
+                    SELECT
+                      [plan]
+                    FROM
+                      Tbl_WB_{FFF}_{DD}_Weighings
+                    WHERE
+                      syncRef IS NOT NULL AND
+                      syncRef>0
+                  )
                 )
               )
             GROUP BY

@@ -1,6 +1,6 @@
 import { forEach } from "lodash";
 import { Request } from "restify";
-import { RemStatus } from "../../constants";
+import { PlanType, RemStatus } from "../../constants";
 
 import { getRecords, getSQLDate } from "../../helpers";
 
@@ -18,7 +18,12 @@ const tables = `
     (
       SELECT
         PO2.[order],
-        SUM(PO2.amount) AS weighingAmount       
+        SUM(
+          CASE ISNULL(PO2.realAmount, 0)
+            WHEN 0 THEN PO2.planAmount
+            ELSE PO2.realAmount
+          END
+        ) AS weighingAmount     
       FROM
         Tbl_WB_{FFF}_{DD}_PlanOrders AS PO1
         JOIN Tbl_WB_{FFF}_{DD}_Plans AS PLN
@@ -26,6 +31,21 @@ const tables = `
         JOIN Tbl_WB_{FFF}_{DD}_PlanOrders AS PO2
           ON PO2.[order]=PO1.[order] AND PO2.[plan]=PO1.[plan]
       WHERE
+        (
+          PO1.marked IS NULL OR
+          PO1.marked=0
+        ) AND (
+          PO1.deleteInWeighing IS NULL OR
+          PO1.deleteInWeighing=0
+        ) AND        
+        PO2.[order] IN (
+          SELECT
+            LOGICALREF
+          FROM
+            LG_{FFF}_{DD}_ORFLINE
+          WHERE
+            LOGICALREF=PO2.[order]
+        ) AND      
         PLN.id IN (
           SELECT
             [plan]
@@ -42,6 +62,7 @@ const tables = `
 `;
 
 const baseFields = `
+  CAST(ORF.SPECODE AS smallint) AS planType,
   ORF.FICHENO AS orderNr,
   ORF.DATE_ AS orderDate,
   CL.DEFINITION_ AS clientName,
@@ -58,10 +79,10 @@ const baseFields = `
   (OLN.AMOUNT * OLN.UINFO2/OLN.UINFO1) AS orderAmount, 
   (
     CASE
-      WHEN OLN.SHIPPEDAMOUNT * OLN.UINFO2/OLN.UINFO1 > OLN.AMOUNT * OLN.UINFO2/OLN.UINFO1 THEN
+      WHEN OLN.SHIPPEDAMOUNT > OLN.AMOUNT THEN
         0
       ELSE
-        (OLN.AMOUNT * OLN.UINFO2/OLN.UINFO1 - OLN.SHIPPEDAMOUNT * OLN.UINFO2/OLN.UINFO1)
+        (OLN.AMOUNT - OLN.SHIPPEDAMOUNT) * OLN.UINFO2/OLN.UINFO1
       END
   ) AS remAmount,  
   (OLN.SHIPPEDAMOUNT * OLN.UINFO2/OLN.UINFO1) AS shippedAmount,  
@@ -144,6 +165,13 @@ export function query() {
             ${searchQuery}
           )
         `;
+      }
+
+      if (+searchInfo.planType) {
+        filter = `
+          ${filter} AND
+          ORF.SPECODE='0${searchInfo.planType}'
+        `;        
       }
 
       if (+searchInfo.remStatus) {

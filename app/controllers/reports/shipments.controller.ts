@@ -1,6 +1,6 @@
-import { forEach } from "lodash";
 import { Request } from "restify";
 
+import { PlanType } from "../../constants";
 import { buildSearchInfo, getRecords, getSQLDate } from "../../helpers";
 
 const baseTable = "Tbl_WB_{FFF}_{DD}_Weighings AS Weighing";
@@ -28,11 +28,13 @@ const tables = `
 
 const baseFields = `
   STL.LOGICALREF AS id,
+  CAST(ORF.SPECODE AS smallint) AS planType,  
   ORF.FICHENO AS orderNr,
   STF.FICHENO AS dispatchNr,
   STF.DATE_ AS dispatchDate,
   INV.FICHENO AS invoiceNr,
-  PlanOrder.bundleCount AS bundleCount,  
+  [Plan].planNr AS planNr,
+  PlanOrder.realBundleCount AS bundleCount,  
   Driver.name AS driverName,
   Vehicle.plateNr AS plateNr,
   Weighing.secondWeightDate AS lastTransactionDate,
@@ -52,7 +54,7 @@ const baseFields = `
 `;
 
 const condition = `
-  [Plan].planType=1 AND
+  [Plan].planType<>${PlanType.Purchase} AND
   PlanOrder.[plan]=[Plan].id AND
   Weighing.[plan]=[Plan].id AND    
   VehicleEntrance.id=Weighing.vehicleEntrance AND
@@ -71,20 +73,15 @@ const condition = `
 const sort = {
   over: "Weighing.id asc",
   orderBy: "dispatchDate",
-  order: "asc"
-}
+  order: "asc",
+};
 
 export function query() {
-  return getRecords(
-    baseTable,
-    tables,
-    baseFields,
-    sort,
-    (req: Request) => {
-      var filter = condition;
+  return getRecords(baseTable, tables, baseFields, sort, (req: Request) => {
+    var filter = condition;
 
-      if (req.query.q) {
-        filter = `
+    if (req.query.q) {
+      filter = `
           ${filter} AND (
             ORF.FICHENO LIKE '%${req.query.q}%' OR        
             STF.FICHENO LIKE '%${req.query.q}%' OR        
@@ -95,45 +92,52 @@ export function query() {
             Vehicle.plateNr LIKE '%${req.query.q}%'
           )             
         `;
-      }
+    }
 
-      if (req.query.searchInfo) {
-        const searchInfo = JSON.parse(req.query.searchInfo);  
-  
-        const searchQuery = buildSearchInfo([
-          { fields: "ORF.FICHENO", value: searchInfo.orderNr },
-          { fields: "STF.FICHENO", value: searchInfo.dispatchNr },
-          { fields: "CL.CODE,CL.DEFINITION_", value: searchInfo.client },
-          { fields: "IT.CODE,IT.NAME", value: searchInfo.item },
-          { fields: "Carrier.TITLE", value: searchInfo.carrier },
-          { fields: "Vehicle.plateNr", value: searchInfo.plateNr },
-          { fields: "Driver.name,Driver.tckNr", value: searchInfo.driver },                 
-        ]);              
-  
-        if (searchQuery) {
-          filter = `
+    if (req.query.searchInfo) {
+      const searchInfo = JSON.parse(req.query.searchInfo);
+
+      const searchQuery = buildSearchInfo([
+        { fields: "ORF.FICHENO", value: searchInfo.orderNr },
+        { fields: "[Plan].planNr", value: searchInfo.planNr },
+        { fields: "STF.FICHENO", value: searchInfo.dispatchNr },
+        { fields: "CL.CODE,CL.DEFINITION_", value: searchInfo.client },
+        { fields: "IT.CODE,IT.NAME", value: searchInfo.item },
+        { fields: "Carrier.TITLE", value: searchInfo.carrier },
+        { fields: "Vehicle.plateNr", value: searchInfo.plateNr },
+        { fields: "Driver.name,Driver.tckNr", value: searchInfo.driver },
+      ]);
+
+      if (searchQuery) {
+        filter = `
             (
               ${filter}
             ) AND (      
               ${searchQuery}
             )
           `;
-        }
+      }
 
-        if (+searchInfo.weighbridge) {
-          filter = `
+      if (+searchInfo.planType) {
+        filter = `
+            ${filter} AND
+            ORF.SPECODE='0${searchInfo.planType}'
+          `;
+      }
+
+      if (+searchInfo.weighbridge) {
+        filter = `
               (
                 ${filter}
               ) AND ( 
                 VehicleEntrance.weighbridge=${searchInfo.weighbridge}
               )
             `;
-        }
-  
-  
-        if (searchInfo.beginDate) {
-          filter += searchInfo.endDate
-            ? `
+      }
+
+      if (searchInfo.beginDate) {
+        filter += searchInfo.endDate
+          ? `
                     AND (
                       (
                         CAST(STF.DATE_ AS date) BETWEEN '${getSQLDate(
@@ -146,7 +150,7 @@ export function query() {
                       )
                     )
                   `
-            : `
+          : `
                     AND  (
                       CAST(STF.DATE_ AS date)='${getSQLDate(
                         searchInfo.beginDate
@@ -156,10 +160,9 @@ export function query() {
                       )}'
                     )
                   `;
-        }
-      }      
-
-      return filter;
+      }
     }
-  );
+
+    return filter;
+  });
 }

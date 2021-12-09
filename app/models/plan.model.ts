@@ -14,4 +14,5 @@ export default interface IPlan {
     notes: string;
     parent: IPlan;
     hasChild: boolean;
+    createInWeighing: boolean;
   }

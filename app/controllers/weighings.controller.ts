@@ -52,7 +52,8 @@ const baseFields = `
     [Plan].planNr AS [plan.planNr],    
     [Plan].planType AS [plan.planType],
     [Plan].status AS [plan.status],           
-    [Plan].notes AS [plan.notes],        
+    [Plan].notes AS [plan.notes],       
+    VehicleEntrance.id AS [plan.vehicleEntrance.id],    
     Client.LOGICALREF AS [plan.client.id],
     Client.CODE AS [plan.client.code],
     Client.DEFINITION_ AS [plan.client.name],  
@@ -336,6 +337,6 @@ export function update() {
 export function remove() {
   return deleteRecord(
     updateTable,
-    updatePlanAndVehicleEntranceStatus("Weighings")
+    updatePlanAndVehicleEntranceStatus("Weighings", true)
   );
 }

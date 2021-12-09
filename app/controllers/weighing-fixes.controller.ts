@@ -2,7 +2,7 @@ import { forEach } from "lodash";
 import { Request, Response, Next } from "restify";
 
 import config from "../config";
-import { LogOperationType } from "../constants";
+import { LogOperationType, PlanType } from "../constants";
 import {
   setLog,
   setFirmAndPeriod,
@@ -38,24 +38,24 @@ const baseFields = `
   CL.DEFINITION_ AS clientName,
   IT.CODE AS itemCode,
   IT.NAME AS itemName,  
-  PlanOrder.amount AS selfWeight,
+  PlanOrder.realAmount AS selfWeight,
   STL.AMOUNT * (STL.UINFO2 / STL.UINFO1) AS dispatchWeight,    
   ISNULL(WeighingFix.customsWeight, 0) AS customsWeight,
   (
     CASE STF.SPECODE
-      WHEN '02' THEN 'İhraç Kayıtlı'
+      WHEN '0${PlanType.ExportRegistered}' THEN 'İhraç Kayıtlı'
       ELSE 'İhracat'
     END
   ) AS ficheType
 `;
 
 const condition = `
-  [Plan].planType=1 AND
+  [Plan].planType<>${PlanType.Purchase} AND
   PlanOrder.[plan]=[Plan].id AND
   Weighing.[plan]=[Plan].id AND    
   OLN.LOGICALREF=PlanOrder.[order] AND  
   ORF.LOGICALREF=OLN.ORDFICHEREF AND  
-  (STF.SPECODE='02' OR STF.SPECODE='03' OR STF.SPECODE='04') AND
+  (STF.SPECODE='0${PlanType.ExportRegistered}' OR STF.SPECODE='0${PlanType.Export}' OR STF.SPECODE='0${PlanType.UsdInvoice}') AND
   STF.LOGICALREF=Weighing.syncRef AND  
   STL.STFICHEREF=Weighing.syncRef AND
   STL.ORDTRANSREF=PlanOrder.[order] AND
