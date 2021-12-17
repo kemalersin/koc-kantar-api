@@ -44,6 +44,7 @@ const baseFields = `
     Weighing.notes AS notes,
     Weighing.dispatchNr AS dispatchNr,    
     ISNULL(Weighing.syncRef, 0) AS syncRef,    
+    CAST(ISNULL(Weighing.isContract, 0) AS bit) AS isContract,
     ISNULL(
       Weighing.secondWeightDate,
       Weighing.firstWeightDate
@@ -156,7 +157,9 @@ export function query() {
 
       if (searchInfo.planType) {
         filter = `
-            ${filter} AND (
+            (
+              ${filter}
+            ) AND (
               ${+searchInfo.planType}<=0 OR
               [Plan].planType=${searchInfo.planType}
             )
@@ -239,7 +242,7 @@ export function query() {
           `;
       }
 
-      if (searchInfo.orderNr) {
+      if (searchInfo.orderNr || searchInfo.docNr) {
         filter = `
             (
               ${filter}
@@ -264,13 +267,23 @@ export function query() {
                           LG_{FFF}_{DD}_ORFICHE AS ORF
                         WHERE
                           ORF.LOGICALREF=OLN.ORDFICHEREF AND
-                          ORF.FICHENO LIKE '%${searchInfo.orderNr}%'
+                          (
+                            (
+                              '${searchInfo.orderNr}'<>'' AND
+                              ORF.FICHENO LIKE '%${searchInfo.orderNr}%'
+                            ) ${ searchInfo.orderNr && searchInfo.docNr ? "AND" : "OR" }
+                            (
+                              '${searchInfo.docNr}'<>'' AND
+                              ORF.DOCODE LIKE '%${searchInfo.docNr}%'
+                            )
+                          )
                       )
                   )
               )
             )
           `;
       }
+
 
       if (searchInfo.beginDate) {
         filter += searchInfo.endDate

@@ -1,6 +1,8 @@
 import { Request, Response, Next } from "restify";
 
 import config from "../config";
+import { ItemType } from "../constants";
+
 import {
   setFirmAndPeriod,
   respondWithResult,
@@ -20,7 +22,58 @@ const tables = `
   LG_{FFF}_{DD}_ORFLINE AS OLN
   LEFT OUTER JOIN
     LG_XT1070{DD}_{FFF} AS XT
-      ON XT.PARLOGREF=OLN.LOGICALREF          
+      ON XT.PARLOGREF=OLN.LOGICALREF   
+  LEFT OUTER JOIN
+  (
+    SELECT
+      PO2.[order],
+      SUM(
+        CASE ISNULL(PO2.realAmount, 0)
+          WHEN 0 THEN PO2.planAmount
+          ELSE PO2.realAmount
+        END
+      ) AS amount
+    FROM
+      Tbl_WB_{FFF}_{DD}_PlanOrders AS PO1
+      JOIN Tbl_WB_{FFF}_{DD}_Plans AS PLN
+        ON PLN.id=PO1.[plan]        
+      JOIN Tbl_WB_{FFF}_{DD}_PlanOrders AS PO2
+        ON PO2.[order]=PO1.[order] AND PO2.[plan]=PO1.[plan]
+    WHERE
+      (
+        PO1.marked IS NULL OR
+        PO1.marked=0
+      ) AND (
+        PO1.deleteInWeighing IS NULL OR
+        PO1.deleteInWeighing=0
+      ) AND       
+      (            
+        PO2.[order] IN (
+          SELECT
+            LOGICALREF
+          FROM
+            LG_{FFF}_{DD}_ORFLINE
+          WHERE
+            LOGICALREF=PO2.[order]
+        )
+      ) AND (
+        PLN.status IN (1, 2) OR (
+          PLN.status=3 AND
+          PLN.id NOT IN (
+            SELECT
+              [plan]
+            FROM
+              Tbl_WB_{FFF}_{DD}_Weighings
+            WHERE
+              syncRef IS NOT NULL AND
+              syncRef>0
+          )
+        )
+      )
+    GROUP BY
+      PO2.[order]
+  ) AS planOrders
+    ON planOrders.[order]=OLN.LOGICALREF             
 `;
 
 const fields = `
@@ -32,16 +85,24 @@ const fields = `
   ITM.LOGICALREF AS [item.id],  
   ITM.CODE AS [item.code],  
   ITM.NAME AS [item.name],  
-  (
-    CASE
-      WHEN
-        ISNULL(PlanOrder.originalAmount, 0)<>0 THEN
-          PlanOrder.originalAmount
-        ELSE      
-          (OLN.AMOUNT - OLN.SHIPPEDAMOUNT)*OLN.UINFO2/OLN.UINFO1
-      END
+  ROUND(
+    (
+      CASE
+        WHEN
+          ISNULL(PlanOrder.originalAmount, 0)<>0 THEN
+            PlanOrder.originalAmount
+          ELSE      
+            (OLN.AMOUNT - OLN.SHIPPEDAMOUNT) * OLN.UINFO2/OLN.UINFO1
+        END
+    ), 1
   ) AS orderAmount,  
-  (OLN.SHIPPEDAMOUNT * OLN.UINFO2/OLN.UINFO1) AS shippedAmount, 
+  (
+    ((OLN.AMOUNT - OLN.SHIPPEDAMOUNT) * OLN.UINFO2/OLN.UINFO1) - ISNULL(planOrders.amount, 0)
+  ) AS remAmount,
+  ROUND(
+    (OLN.SHIPPEDAMOUNT * OLN.UINFO2/OLN.UINFO1) +
+    ISNULL(planOrders.amount, 0), 1
+  ) AS shippedAmount, 
   (
     CASE ISNULL(XT.A_BAGS, 0)
       WHEN 0 THEN 1
@@ -69,6 +130,14 @@ const fields = `
   ) realAmount,   
 
   XT.A_LOT AS lot,
+
+  (
+    CASE
+      WHEN CAST(ISNULL(XT.A_FASON, 0) AS bit)=1 THEN ${ItemType.Contract}
+      WHEN CAST(ISNULL(XT.A_TICARI, 0) AS bit)=1 THEN ${ItemType.Commercial}
+      ELSE ${ItemType.OwnProduct}
+    END          
+  ) AS [item.type],
 
   ISNULL(PlanOrder.warehouse, WHS.NR) AS [warehouse.id],
   WHS.NAME AS [warehouse.name]
@@ -208,7 +277,7 @@ export function clean() {
                 FROM  
                   Tbl_WB_{FFF}_{DD}_PlanOrders AS PlanOrder
                 WHERE
-                  PlanOrder.createInWeighing=1
+                  PlanOrder.createInWeighing=1 AND
                   PlanOrder.[plan]=${planId} AND
                   PlanOrder.[plan]=(
                     SELECT
@@ -218,8 +287,8 @@ export function clean() {
                     WHERE
                       [plan]=PlanOrder.[plan] AND
                       (
-                        synced IS NULL OR
-                        synced<=0
+                        syncRef IS NULL OR
+                        syncRef<=0
                       )      
                   )
               END

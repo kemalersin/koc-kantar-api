@@ -2,7 +2,7 @@ import { forEach } from "lodash";
 import { Request, Response, Next } from "restify";
 
 import config from "../config";
-import { LogOperationType, PlanType } from "../constants";
+import { LogOperationType, FixStatus, PlanType } from "../constants";
 import {
   setLog,
   setFirmAndPeriod,
@@ -34,19 +34,19 @@ const baseFields = `
   ORF.FICHENO AS orderNr,
   STF.FICHENO AS dispatchNr,
   STF.DATE_ AS dispatchDate,
+  (
+    CASE STF.SPECODE
+      WHEN '' THEN 3
+      ELSE CAST(STF.SPECODE AS tinyint)
+    END
+  ) AS ficheType, 
   Weighing.secondWeightDate AS lastTransactionDate,
   CL.DEFINITION_ AS clientName,
   IT.CODE AS itemCode,
   IT.NAME AS itemName,  
   PlanOrder.realAmount AS selfWeight,
   STL.AMOUNT * (STL.UINFO2 / STL.UINFO1) AS dispatchWeight,    
-  ISNULL(WeighingFix.customsWeight, 0) AS customsWeight,
-  (
-    CASE STF.SPECODE
-      WHEN '0${PlanType.ExportRegistered}' THEN 'İhraç Kayıtlı'
-      ELSE 'İhracat'
-    END
-  ) AS ficheType
+  ISNULL(WeighingFix.customsWeight, 0) AS customsWeight
 `;
 
 const condition = `
@@ -118,6 +118,44 @@ export function query() {
             ${searchQuery}
           )
         `;
+      }
+
+      if (+searchInfo.fixStatus) {
+        if (+searchInfo.fixStatus === FixStatus.Fixed) {
+          filter = `
+            (
+              ${filter}
+            ) AND (      
+              WeighingFix.customsWeight IS NOT NULL AND
+              WeighingFix.customsWeight<>0
+            )
+          `;
+        } else if (+searchInfo.fixStatus === FixStatus.NonFixed) {
+          filter = `
+            (
+              ${filter}
+            ) AND (      
+              WeighingFix.customsWeight IS NULL OR
+              WeighingFix.customsWeight=0
+            )
+          `;
+        } else if (+searchInfo.fixStatus === FixStatus.Equals) {
+          filter = `
+            (
+              ${filter}
+            ) AND (      
+              WeighingFix.customsWeight=STL.AMOUNT * (STL.UINFO2 / STL.UINFO1)
+            )
+          `;
+        } else if (+searchInfo.fixStatus === FixStatus.NonEquals) {
+          filter = `
+            (
+              ${filter}
+            ) AND (      
+              WeighingFix.customsWeight<>STL.AMOUNT * (STL.UINFO2 / STL.UINFO1)
+            )
+          `;
+        }
       }
 
       if (searchInfo.beginDate) {

@@ -534,7 +534,7 @@ export function query() {
         `;
       }
 
-      if (searchInfo.orderNr) {
+      if (searchInfo.orderNr || searchInfo.docNr) {
         filter = `
           (
             ${filter}
@@ -559,7 +559,16 @@ export function query() {
                         LG_{FFF}_{DD}_ORFICHE AS ORF
                       WHERE
                         ORF.LOGICALREF=OLN.ORDFICHEREF AND
-                        ORF.FICHENO LIKE '%${searchInfo.orderNr}%'
+                        (
+                          (
+                            '${searchInfo.orderNr}'<>'' AND
+                            ORF.FICHENO LIKE '%${searchInfo.orderNr}%'
+                          ) ${ searchInfo.orderNr && searchInfo.docNr ? "AND" : "OR" }
+                          (
+                            '${searchInfo.docNr}'<>'' AND
+                            ORF.DOCODE LIKE '%${searchInfo.docNr}%'
+                          )
+                        )
                     )
                 )
             )

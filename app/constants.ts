@@ -23,9 +23,22 @@ export enum WeighingStatus {
   NonDispatched = 3,
 }
 
+export enum FixStatus {
+  Fixed = 1,
+  NonFixed = 2,
+  Equals = 3,
+  NonEquals = 4  
+}
+
 export enum RemStatus {
   Exists = 1,
   NonExists = 2,
+}
+
+export enum ItemType {
+  Contract = 1,
+  Commercial = 2,
+  OwnProduct = 3
 }
 
 export enum PlanType {

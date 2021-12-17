@@ -1,6 +1,6 @@
 import { forEach } from "lodash";
 import { Request } from "restify";
-import { PlanType, RemStatus } from "../../constants";
+import { ItemType, RemStatus } from "../../constants";
 
 import { getRecords, getSQLDate } from "../../helpers";
 
@@ -70,6 +70,13 @@ const baseFields = `
   IT.NAME AS itemName,
   (
     CASE
+      WHEN CAST(ISNULL(XT.A_FASON, 0) AS bit)=1 THEN ${ItemType.Contract}
+      WHEN CAST(ISNULL(XT.A_TICARI, 0) AS bit)=1 THEN ${ItemType.Commercial}
+      ELSE ${ItemType.OwnProduct}
+    END      
+  ) AS itemType,   
+  (
+    CASE
       WHEN OLN.TRRATE=0 THEN
         OLN.PRICE
       ELSE
@@ -89,7 +96,12 @@ const baseFields = `
   ISNULL(planOrders.weighingAmount, 0) AS weighingAmount,
   (
     CASE ISNULL(XT.A_BAGA, 0)
-      WHEN 0 THEN ISNULL(XT.A_BAGS, 1)
+      WHEN 0 THEN
+        CASE ISNULL(XT.A_BAGS, 0)
+          WHEN 0 THEN 1
+        ELSE
+          XT.A_BAGS 
+        END 
       ELSE
         CEILING(OLN.AMOUNT * OLN.UINFO2/OLN.UINFO1 / XT.A_BAGA)
     END    
@@ -127,6 +139,7 @@ export function query() {
       filter = `
           ${filter} AND (
             ORF.FICHENO LIKE '%${req.query.q}%' OR       
+            ORF.DOCODE LIKE '%${req.query.q}%' OR            
             CL.DEFINITION_ LIKE '%${req.query.q}%' OR        
             IT.CODE LIKE '%${req.query.q}%' OR
             IT.NAME LIKE '%${req.query.q}%'
@@ -154,6 +167,7 @@ export function query() {
       var searchQuery = "";
 
       buildSearchInfo("ORF.FICHENO", searchInfo.orderNr);
+      buildSearchInfo("ORF.DOCODE", searchInfo.docNr);      
       buildSearchInfo("CL.CODE,CL.DEFINITION_", searchInfo.client);
       buildSearchInfo("IT.CODE,IT.NAME", searchInfo.item);
 

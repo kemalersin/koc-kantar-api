@@ -53,6 +53,7 @@ const baseFields = `
     Driver.driverNr AS [driver.driverNr],    
     Driver.name AS [driver.name],  
     Driver.tckNr AS [driver.tckNr],
+    Driver.isForeign AS [driver.isForeign],
     Driver.phoneNr AS [driver.phoneNr],    
     Driver.docNr AS [driver.docNr],    
     Driver.docBeginDate AS [driver.docBeginDate],        

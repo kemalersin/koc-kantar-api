@@ -1,5 +1,5 @@
 import { Request } from "restify";
-import { getRecords, getRecord, createRecord, updateRecord, deleteRecord } from "../helpers";
+import { getRecords, createRecord, updateRecord } from "../helpers";
 
 const baseTable = "Tbl_WB_Drivers";
 const baseFields = "id,driverNr,name,tckNr,docNr,docBeginDate,docEndDate,class,phoneNr,bloodType,notes";

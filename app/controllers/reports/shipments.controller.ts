@@ -1,7 +1,15 @@
-import { Request } from "restify";
+import { Request, Response, Next } from "restify";
 
-import { PlanType } from "../../constants";
-import { buildSearchInfo, getRecords, getSQLDate } from "../../helpers";
+import config from "../../config";
+import { ItemType, PlanType } from "../../constants";
+import {
+  buildSearchInfo,
+  getRecords,
+  getSQLDate,
+  handleError,
+  respondWithResult,
+  setFirmAndPeriod,
+} from "../../helpers";
 
 const baseTable = "Tbl_WB_{FFF}_{DD}_Weighings AS Weighing";
 
@@ -23,7 +31,10 @@ const tables = `
       ON WeighingFix.syncRef=STL.LOGICALREF
   LEFT OUTER JOIN
     LG_{FFF}_{DD}_INVOICE AS INV
-      ON INV.LOGICALREF=STL.INVOICEREF      
+      ON INV.LOGICALREF=STL.INVOICEREF
+  LEFT OUTER JOIN
+    LG_XT1110{DD}_{FFF} AS XT
+      ON XT.PARLOGREF=STL.LOGICALREF              
 `;
 
 const baseFields = `
@@ -43,25 +54,37 @@ const baseFields = `
   IT.NAME AS itemName,
   (
     CASE
+      WHEN CAST(ISNULL(XT.A_FASON, 0) AS bit)=1 THEN ${ItemType.Contract}
+      WHEN CAST(ISNULL(XT.A_TICARI, 0) AS bit)=1 THEN ${ItemType.Commercial}
+      ELSE ${ItemType.OwnProduct}
+    END      
+  ) AS itemType,  
+  (
+    CASE
       WHEN STL.TRRATE=0 THEN
         STL.PRICE
       ELSE
         STL.PRICE/STL.TRRATE
     END
   ) AS price,  
-  STL.AMOUNT * (STL.UINFO2 / STL.UINFO1) AS selfWeight,
+  PlanOrder.realAmount AS selfWeight,
   ISNULL(WeighingFix.customsWeight, 0) AS customsWeight
 `;
 
 const condition = `
   [Plan].planType<>${PlanType.Purchase} AND
   PlanOrder.[plan]=[Plan].id AND
+  (
+    PlanOrder.deleteInWeighing IS NULL OR
+    PlanOrder.deleteInWeighing=0
+  ) AND
   Weighing.[plan]=[Plan].id AND    
   VehicleEntrance.id=Weighing.vehicleEntrance AND
   Driver.id=VehicleEntrance.driver AND
   Vehicle.id=VehicleEntrance.vehicle AND    
   OLN.LOGICALREF=PlanOrder.[order] AND  
   ORF.LOGICALREF=OLN.ORDFICHEREF AND  
+  STF.CANCELLED=0 AND
   STF.LOGICALREF=Weighing.syncRef AND  
   STL.STFICHEREF=Weighing.syncRef AND
   STL.ORDTRANSREF=PlanOrder.[order] AND
@@ -165,4 +188,39 @@ export function query() {
 
     return filter;
   });
+}
+
+export function cancel() {
+  return (req: Request, res: Response, next: Next) => {
+    config.sql
+      .query(
+        setFirmAndPeriod(
+          `
+            BEGIN
+              UPDATE
+                LG_{FFF}_{DD}_INVOICE
+              SET
+                CANCELLED=1
+              FROM
+                LG_{FFF}_{DD}_INVOICE AS INV,
+                LG_{FFF}_{DD}_STFICHE AS STF
+              WHERE
+                STF.TRCODE=8 AND 
+                STF.FICHENO='${req.params.dispatchNr}' AND
+                INV.LOGICALREF=STF.INVOICEREF
+
+              UPDATE
+                LG_{FFF}_{DD}_STFICHE
+              SET
+                CANCELLED=1
+              WHERE
+                TRCODE=8 AND
+                FICHENO='${req.params.dispatchNr}'
+            END
+          `
+        )
+      )
+      .then(respondWithResult(res))
+      .catch(handleError);
+  };
 }

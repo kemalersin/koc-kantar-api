@@ -12,5 +12,6 @@ export default interface IWeighing {
   secondWeightDate: Date;  
   lastTransactionDate: Date;  
   notes: string;  
-  syncRef: number;  
+  isContract: boolean;  
+  syncRef: number;    
 }

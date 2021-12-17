@@ -5,10 +5,13 @@ import Item from "../models/item.model";
 export default interface IOrder {
     id: number;    
     orderNr: string;
+    docNr: string;    
     orderDate: Date;
     client: Client;
     warehouse: Warehouse;    
     item: Item;
+    lot: string;    
+    itemType: number;
     orderAmount: number;
     shippedAmount: number;    
     orderBundleCount: number;    
@@ -18,7 +21,6 @@ export default interface IOrder {
     planAmount: number;      
     planBundleCount: number;       
     planBundleWeight: number;    
-    lot: string;
     cancelled: boolean;
     closed: boolean;   
   }

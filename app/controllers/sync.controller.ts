@@ -79,7 +79,7 @@ export function insert() {
       next(new restifyErrors.NotFoundError());
     }
 
-    const vehicleEntrance: any = (
+    const weighingInfo: any = (
       await config.sql.query(
         setFirmAndPeriod(
           `
@@ -88,7 +88,8 @@ export function insert() {
                     Drivers.tckNr AS driverTckNr,
                     Vehicles.plateNr AS plateNr,                    
                     Vehicles.trailerNr AS trailerNr,                                        
-                    Weighbridges.dispatchPrefix AS dispatchPrefix                   
+                    Weighbridges.dispatchPrefix AS dispatchPrefix,
+                    ISNULL(Weighings.notes, '') AS notes                 
                   FROM
                       Tbl_WB_Drivers AS Drivers,                  
                       Tbl_WB_Vehicles AS Vehicles,                        
@@ -125,8 +126,9 @@ export function insert() {
         )
       ).recordset[0];
 
-      return `${prefix}${fiche ? ("000000000" + fiche.NR).slice(-9) : "000000001"
-        }`;
+      return `${prefix}${
+        fiche ? ("000000000" + fiche.NR).slice(-9) : "000000001"
+      }`;
     };
 
     const planOrders = (
@@ -134,7 +136,7 @@ export function insert() {
         setFirmAndPeriod(
           `
             SELECT
-              PlanOrders.*,
+              PlanOrders.*,              
               CAST(ISNULL(XT.A_FASON, 0) AS bit) AS isContract,
               CAST(ISNULL(XT.A_TICARI, 0) AS bit) AS isMerchant,
               ISNULL(FCT.PROCUREINVEN, OLN.SOURCEINDEX) AS sourceIndex
@@ -171,7 +173,6 @@ export function insert() {
     ).recordset;
 
     const date = new Date();
-    const notes = req.body.notes || "";
 
     const isPurchase = order.TRCODE === 2;
     const planType = +order.SPECODE;
@@ -202,7 +203,7 @@ export function insert() {
 
     body.NUMBER = await getFicheNr(
       body.TYPE,
-      isPurchase ? "" : vehicleEntrance.dispatchPrefix
+      isPurchase ? "" : weighingInfo.dispatchPrefix
     );
 
     body.ARP_CODE = order.CLCODE;
@@ -240,43 +241,45 @@ export function insert() {
 
         body.EINSTEAD_OF_DISPATCH = 1;
 
-        body.EINVOICE_DRIVERNAME1 = vehicleEntrance.driverName
+        body.EINVOICE_DRIVERNAME1 = weighingInfo.driverName
           .split(" ")
           .slice(0, -1)
           .join(" ");
 
-        body.EINVOICE_DRIVERSURNAME1 = vehicleEntrance.driverName
+        body.EINVOICE_DRIVERSURNAME1 = weighingInfo.driverName
           .split(" ")
           .slice(-1)
           .join(" ");
 
-        body.EINVOICE_DRIVERTCKNO1 = vehicleEntrance.driverTckNr;
-        body.EINVOICE_PLATENUM1 = vehicleEntrance.plateNr;
-        body.EINVOICE_CHASSISNUM1 = vehicleEntrance.trailerNr;
+        body.EINVOICE_DRIVERTCKNO1 = weighingInfo.driverTckNr;
+        body.EINVOICE_PLATENUM1 = weighingInfo.plateNr;
+        body.EINVOICE_CHASSISNUM1 = weighingInfo.trailerNr;
       } else {
         body.EINVOICE = 2;
         body.EARCHIVEDETR_SENDMOD = 2;
 
         body.EARCHIVEDETR_INSTEADOFDESP = 1;
 
-        body.EARCHIVEDETR_DRIVERNAME1 = vehicleEntrance.driverName
+        body.EARCHIVEDETR_DRIVERNAME1 = weighingInfo.driverName
           .split(" ")
           .slice(0, -1)
           .join(" ");
 
-        body.EARCHIVEDETR_DRIVERSURNAME1 = vehicleEntrance.driverName
+        body.EARCHIVEDETR_DRIVERSURNAME1 = weighingInfo.driverName
           .split(" ")
           .slice(-1)
           .join(" ");
 
-        body.EARCHIVEDETR_DRIVERTCKNO1 = vehicleEntrance.driverTckNr;
-        body.EARCHIVEDETR_PLATENUM1 = vehicleEntrance.plateNr;
-        body.EARCHIVEDETR_CHASSISNUM1 = vehicleEntrance.trailerNr;
+        body.EARCHIVEDETR_DRIVERTCKNO1 = weighingInfo.driverTckNr;
+        body.EARCHIVEDETR_PLATENUM1 = weighingInfo.plateNr;
+        body.EARCHIVEDETR_CHASSISNUM1 = weighingInfo.trailerNr;
       }
     }
 
     body.UPDCURR = 1;
     body.UPDTRCURR = 1;
+
+    const notes = weighingInfo.notes;
 
     if (order.SPECODE === "01") {
       body.NOTES1 = notes.slice(0, 49);
@@ -327,8 +330,9 @@ export function insert() {
                       Tbl_WB_WarehouseMatches
                     WHERE
                       planType=${planType} AND
-                      sourceType=${planOrder.isContract ? 1 : planOrder.isMerchant ? 2 : 0
-                  } AND
+                      sourceType=${
+                        planOrder.isContract ? 1 : planOrder.isMerchant ? 2 : 0
+                      } AND
                       sourceIndex=${planOrder.sourceIndex}
                   `
                 )
@@ -403,20 +407,23 @@ export function insert() {
                       UPDATE
                           Tbl_WB_{FFF}_{DD}_Weighings
                       SET
-                          dispatchNr='${isPurchase ? req.body.doCode : data.body.NUMBER
-              }',
-                          syncRef=${data.body ? data.body.INTERNAL_REFERENCE : 0
-              }
+                          dispatchNr='${
+                            isPurchase ? req.body.doCode : data.body.NUMBER
+                          }',
+                          syncRef=${
+                            data.body ? data.body.INTERNAL_REFERENCE : 0
+                          }
                       WHERE
                           id=${req.params.id}
                   `
             )
           );
 
-          if (!isPurchase) {
-            await config.sql.query(
-              setFirmAndPeriod(
-                `
+          try {
+            if (!isPurchase) {
+              await config.sql.query(
+                setFirmAndPeriod(
+                  `
                   INSERT INTO
                     LG_XT1150{DD}_{FFF}
                     (
@@ -427,10 +434,11 @@ export function insert() {
                     SELECT
                       STF.LOGICALREF,
                       '${req.body.port || ""}',
-                      ${isPurchase
-                  ? "Drivers.name + ' (' + Vehicles.plateNr + ')'"
-                  : "Carriers.TITLE"
-                }
+                      ${
+                        isPurchase
+                          ? "Drivers.name + ' (' + Vehicles.plateNr + ')'"
+                          : "Carriers.TITLE"
+                      }
                     FROM
                       LG_{FFF}_{DD}_STFICHE AS STF,
                       Tbl_WB_{FFF}_{DD}_Weighings AS Weighings
@@ -450,12 +458,12 @@ export function insert() {
                       STF.FICHENO='${body.NUMBER}' AND
                       Weighings.id=${req.params.id}
                 `
-              )
-            );
+                )
+              );
 
-            await config.sql.query(
-              setFirmAndPeriod(
-                `
+              await config.sql.query(
+                setFirmAndPeriod(
+                  `
                 INSERT INTO
                   LG_XT1110{DD}_{FFF}
                   (
@@ -501,9 +509,10 @@ export function insert() {
                     Plans.planType<>${PlanType.Purchase} AND
                     Weighings.id=${req.params.id}          
               `
-              )
-            );
-          }
+                )
+              );
+            }
+          } catch (error: any) {}
 
           res.json(data.body);
         } catch (error: any) {
@@ -564,7 +573,8 @@ export function remove() {
         }
 
         await got.delete(
-          `${config.erpServiceUrl}/api/v1/${dispatch.TRCODE === 1 ? "purchaseDispatches" : "salesDispatches"
+          `${config.erpServiceUrl}/api/v1/${
+            dispatch.TRCODE === 1 ? "purchaseDispatches" : "salesDispatches"
           }/${weighing.syncRef}`,
           {
             headers: {
@@ -577,7 +587,7 @@ export function remove() {
       next();
     } catch (error: any) {
       res.status(400);
-      res.send(error.response.body);
+      res.send(JSON.parse(error.response.body));
     }
   };
 }

@@ -1,6 +1,7 @@
 import { forEach } from "lodash";
 import { Request } from "restify";
-import { PlanType } from "../constants";
+
+import { ItemType, PlanType } from "../constants";
 
 import { getRecords } from "../helpers";
 
@@ -14,7 +15,7 @@ const tables = `
   ${baseTable}
   LEFT OUTER JOIN
     LG_XT1070{DD}_{FFF} AS XT
-      ON XT.PARLOGREF=OLN.LOGICALREF 
+      ON XT.PARLOGREF=OLN.LOGICALREF       
   LEFT OUTER JOIN
     (
       SELECT
@@ -71,11 +72,14 @@ const tables = `
 const fields = `
   OLN.LOGICALREF AS id,
   ORF.FICHENO AS orderNr,
+  ORF.DOCODE AS docNr,  
   ORF.DATE_ AS orderDate,
   ORF.TRCODE AS orderType,
   CL.LOGICALREF AS [client.id],  
   CL.CODE AS [client.code],  
-  CL.DEFINITION_ AS [client.name],   
+  CL.DEFINITION_ AS [client.name],
+  CL.CODE AS clientCode,    
+  CL.DEFINITION_ AS clientName,     
   ITM.LOGICALREF AS [item.id],  
   ITM.CODE AS [item.code],  
   ITM.NAME AS [item.name],    
@@ -100,7 +104,12 @@ const fields = `
   ) AS planAmount, 
   (
     CASE ISNULL(XT.A_BAGA, 0)
-      WHEN 0 THEN ISNULL(XT.A_BAGS, 1)
+      WHEN 0 THEN
+        CASE ISNULL(XT.A_BAGS, 0)
+          WHEN 0 THEN 1
+        ELSE
+          XT.A_BAGS 
+        END 
       ELSE
         CEILING(
           (
@@ -117,7 +126,15 @@ const fields = `
     END
   ) AS planBundleWeight,
      
-  XT.A_LOT AS lot
+  XT.A_LOT AS lot,
+
+  (
+    CASE
+      WHEN CAST(ISNULL(XT.A_FASON, 0) AS bit)=1 THEN ${ItemType.Contract}
+      WHEN CAST(ISNULL(XT.A_TICARI, 0) AS bit)=1 THEN ${ItemType.Commercial}
+      ELSE ${ItemType.OwnProduct}
+    END      
+  ) AS [item.type]
 `;
 
 const condition = `
@@ -126,6 +143,7 @@ const condition = `
   ORF.STATUS=4 AND
   ORF.CANCELLED=0 AND        
   ITM.LOGICALREF=OLN.STOCKREF AND
+  OLN.LINETYPE=0 AND
   OLN.CANCELLED=0 AND
   OLN.CLOSED=0 AND
   ((OLN.AMOUNT-OLN.SHIPPEDAMOUNT) * OLN.UINFO2/OLN.UINFO1) - ISNULL(planOrders.amount, 0)>0.001 AND
@@ -148,8 +166,10 @@ export function query() {
           ${filter} AND ORF.TRCODE=2
         ` :
         `
-          ${filter} AND
-          ORF.SPECODE='0${req.query.orderType}'
+          ${filter} AND (
+            ORF.TRCODE=1 AND
+            ORF.SPECODE='0${req.query.orderType}'
+          )
         `;
 
       filter = `    
@@ -168,6 +188,7 @@ export function query() {
         filter = `    
           ${filter} AND (
             ORF.FICHENO LIKE '%${req.query.q}%' OR
+            ORF.DOCODE LIKE '%${req.query.q}%' OR            
             CL.CODE LIKE '%${req.query.q}%' OR
             CL.DEFINITION_ LIKE '%${req.query.q}%' OR              
             ITM.CODE LIKE '%${req.query.q}%' OR
@@ -197,6 +218,7 @@ export function query() {
         var searchQuery = "";
   
         buildSearchInfo("ORF.FICHENO", searchInfo.orderNr);
+        buildSearchInfo("ORF.DOCODE", searchInfo.docNr);        
         buildSearchInfo("CL.CODE,CL.DEFINITION_", searchInfo.client);
         buildSearchInfo("ITM.CODE,ITM.NAME", searchInfo.item);
   

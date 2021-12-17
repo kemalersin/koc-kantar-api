@@ -7,5 +7,6 @@ const router = new Router();
 
 router.get("/reports/shipments", shipments.query());
 router.get("/reports/follow-ups", followUps.query());
+router.post("/reports/cancel/:dispatchNr", shipments.cancel());
 
 export default router;
