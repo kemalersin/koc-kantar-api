@@ -217,6 +217,8 @@ export function insert() {
     body.DIVISION = order.BRANCH;
     body.DEPARTMENT = order.DEPARTMENT;
 
+    body.PAYDEFREF = order.PAYDEFREF;
+
     body.VATEXCEPT_CODE = order.VATEXCEPTCODE;
     body.VATEXCEPT_REASON = order.VATEXCEPTREASON;
 

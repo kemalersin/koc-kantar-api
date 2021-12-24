@@ -142,10 +142,16 @@ export function query() {
       }
 
       if (+searchInfo.planType) {
-        filter = `
+        filter = (+searchInfo.planType === PlanType.DomesticProduct) ?
+          `
+            ${filter} AND
+            IT.CARDTYPE=12 AND
+            ORF.SPECODE='0${PlanType.Domestic}'          
+          ` :
+          `
             ${filter} AND
             ORF.SPECODE='0${searchInfo.planType}'
-          `;
+          `;        
       }
 
       if (+searchInfo.weighbridge) {

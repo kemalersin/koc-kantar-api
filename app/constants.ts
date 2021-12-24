@@ -43,6 +43,7 @@ export enum ItemType {
 
 export enum PlanType {
   Domestic = 1,
+  DomesticProduct = 11,  
   ExportRegistered = 2,
   Export = 3,
   UsdInvoice = 4,

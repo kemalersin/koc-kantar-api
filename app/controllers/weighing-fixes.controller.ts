@@ -27,6 +27,9 @@ const tables = `
   LEFT OUTER JOIN
     Tbl_WB_{FFF}_{DD}_WeighingFixes AS WeighingFix
       ON WeighingFix.syncRef=STL.LOGICALREF
+  LEFT OUTER JOIN
+    LG_XT1110{DD}_{FFF} AS XT
+      ON XT.PARLOGREF=STL.LOGICALREF        
 `;
 
 const baseFields = `
@@ -45,8 +48,11 @@ const baseFields = `
   IT.CODE AS itemCode,
   IT.NAME AS itemName,  
   PlanOrder.realAmount AS selfWeight,
-  STL.AMOUNT * (STL.UINFO2 / STL.UINFO1) AS dispatchWeight,    
-  ISNULL(WeighingFix.customsWeight, 0) AS customsWeight
+  PlanOrder.realBundleCount AS selfBundleCount,
+  STL.AMOUNT * (STL.UINFO2 / STL.UINFO1) AS dispatchWeight,   
+  ISNULL(XT.A_BAGS, 0) AS dispatchBundleCount, 
+  ISNULL(WeighingFix.customsWeight, 0) AS customsWeight,
+  ISNULL(WeighingFix.customsBundleCount, 0) AS customsBundleCount  
 `;
 
 const condition = `
@@ -126,8 +132,8 @@ export function query() {
             (
               ${filter}
             ) AND (      
-              WeighingFix.customsWeight IS NOT NULL AND
-              WeighingFix.customsWeight<>0
+              ISNULL(WeighingFix.customsWeight, 0)<>0 AND
+              ISNULL(WeighingFix.customsBundleCount, 0)<>0       
             )
           `;
         } else if (+searchInfo.fixStatus === FixStatus.NonFixed) {
@@ -135,8 +141,8 @@ export function query() {
             (
               ${filter}
             ) AND (      
-              WeighingFix.customsWeight IS NULL OR
-              WeighingFix.customsWeight=0
+              ISNULL(WeighingFix.customsWeight, 0)=0 OR
+              ISNULL(WeighingFix.customsBundleCount, 0)=0               
             )
           `;
         } else if (+searchInfo.fixStatus === FixStatus.Equals) {
@@ -144,7 +150,8 @@ export function query() {
             (
               ${filter}
             ) AND (      
-              WeighingFix.customsWeight=STL.AMOUNT * (STL.UINFO2 / STL.UINFO1)
+              WeighingFix.customsWeight=STL.AMOUNT * (STL.UINFO2 / STL.UINFO1) AND
+              WeighingFix.customsBundleCount=XT.A_BAGS
             )
           `;
         } else if (+searchInfo.fixStatus === FixStatus.NonEquals) {
@@ -152,7 +159,8 @@ export function query() {
             (
               ${filter}
             ) AND (      
-              WeighingFix.customsWeight<>STL.AMOUNT * (STL.UINFO2 / STL.UINFO1)
+              ISNULL(WeighingFix.customsWeight, 0)<>STL.AMOUNT * (STL.UINFO2 / STL.UINFO1) OR
+              ISNULL(WeighingFix.customsBundleCount, 0)<>ISNULL(XT.A_BAGS, 1)
             )
           `;
         }
@@ -201,9 +209,18 @@ export function getCount() {
             FROM
               Tbl_WB_{FFF}_{DD}_WeighingFixes AS WeighingFix,
               LG_{FFF}_{DD}_STLINE AS STL
+              LEFT OUTER JOIN
+                LG_XT1110{DD}_{FFF} AS XT
+                  ON XT.PARLOGREF=STL.LOGICALREF                  
             WHERE
               STL.LOGICALREF=WeighingFix.syncRef AND
-              STL.AMOUNT<>(WeighingFix.customsWeight / STL.UINFO2)
+              (
+                STL.AMOUNT<>(WeighingFix.customsWeight / STL.UINFO2) OR
+                ISNULL(XT.A_BAGS, 0)<>WeighingFix.customsBundleCount
+              ) AND (
+                ISNULL(WeighingFix.customsWeight, 0)<>0 AND
+                ISNULL(WeighingFix.customsBundleCount, 0)<>0                
+              )
           `
         )
       )
@@ -231,17 +248,20 @@ export function update() {
                 Tbl_WB_{FFF}_{DD}_WeighingFixes
                 (
                   syncRef,
-                  customsWeight
+                  customsWeight,
+                  customsBundleCount
                 )
                 VALUES (
                   ${req.params.id},
-                  ${req.body.customsWeight}
+                  ${req.body.customsWeight},
+                  ${req.body.customsBundleCount}
                 )
             ELSE
               UPDATE
                 Tbl_WB_{FFF}_{DD}_WeighingFixes
               SET
-                customsWeight=${req.body.customsWeight}
+                customsWeight=${req.body.customsWeight},
+                customsBundleCount=${req.body.customsBundleCount}
               WHERE
                 syncRef=${req.params.id}
           `
@@ -271,13 +291,32 @@ export function fix() {
             UPDATE
               LG_{FFF}_{DD}_STLINE
             SET
-              AMOUNT=(WeighingFix.customsWeight / STL.UINFO2)
+              AMOUNT=(WeighingFix.customsWeight / STL.UINFO2),
+              SPECODE=CAST(WeighingFix.customsBundleCount AS varchar(MAX))
             FROM
               LG_{FFF}_{DD}_STLINE AS STL,
               Tbl_WB_{FFF}_{DD}_WeighingFixes AS WeighingFix
             WHERE
               STL.LOGICALREF=WeighingFix.syncRef AND
-              STL.AMOUNT<>(WeighingFix.customsWeight / STL.UINFO2)
+              (
+                STL.AMOUNT<>(WeighingFix.customsWeight / STL.UINFO2) OR
+                STL.SPECODE<>CAST(WeighingFix.customsBundleCount AS varchar(MAX))
+              ) AND (
+                ISNULL(WeighingFix.customsWeight, 0)<>0 AND
+                ISNULL(WeighingFix.customsBundleCount, 0)<>0
+              )
+
+            UPDATE
+              LG_XT1110{DD}_{FFF}            
+            SET
+              A_BAGS=WeighingFix.customsBundleCount
+            FROM
+              LG_XT1110{DD}_{FFF} AS XT,
+              Tbl_WB_{FFF}_{DD}_WeighingFixes AS WeighingFix
+            WHERE
+              XT.PARLOGREF=WeighingFix.syncRef AND
+              XT.A_BAGS<>WeighingFix.customsBundleCount AND
+              ISNULL(WeighingFix.customsBundleCount, 0)<>0
           `
         )
       )

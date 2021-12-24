@@ -1,6 +1,6 @@
 import { forEach } from "lodash";
 import { Request } from "restify";
-import { ItemType, RemStatus } from "../../constants";
+import { ItemType, PlanType, RemStatus } from "../../constants";
 
 import { getRecords, getSQLDate } from "../../helpers";
 
@@ -182,10 +182,16 @@ export function query() {
       }
 
       if (+searchInfo.planType) {
-        filter = `
-          ${filter} AND
-          ORF.SPECODE='0${searchInfo.planType}'
-        `;        
+        filter = (+searchInfo.planType === PlanType.DomesticProduct) ?
+          `
+            ${filter} AND
+            IT.CARDTYPE=12 AND
+            ORF.SPECODE='0${PlanType.Domestic}'          
+          ` :
+          `
+            ${filter} AND
+            ORF.SPECODE='0${searchInfo.planType}'
+          `;        
       }
 
       if (+searchInfo.remStatus) {
