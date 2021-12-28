@@ -62,7 +62,9 @@ const condition = `
   OLN.LOGICALREF=PlanOrder.[order] AND  
   ORF.LOGICALREF=OLN.ORDFICHEREF AND  
   (STF.SPECODE='0${PlanType.ExportRegistered}' OR STF.SPECODE='0${PlanType.Export}' OR STF.SPECODE='0${PlanType.UsdInvoice}') AND
-  STF.LOGICALREF=Weighing.syncRef AND  
+  STF.LOGICALREF=Weighing.syncRef AND
+  STF.CANCELLED=0 AND
+  STF.BILLED=0 AND  
   STL.STFICHEREF=Weighing.syncRef AND
   STL.ORDTRANSREF=PlanOrder.[order] AND
   STL.LINETYPE=0 AND
@@ -284,6 +286,17 @@ export function update() {
 
 export function fix() {
   return (req: Request, res: Response, next: Next) => {
+    const weighingFixSql = `                       
+        LG_{FFF}_{DD}_STLINE AS STL,
+        Tbl_WB_{FFF}_{DD}_WeighingFixes AS WeighingFix
+      WHERE
+        STL.LOGICALREF=WeighingFix.syncRef AND
+        STL.AMOUNT<>(WeighingFix.customsWeight / STL.UINFO2) AND (
+          ISNULL(WeighingFix.customsWeight, 0)<>0 AND
+          ISNULL(WeighingFix.customsBundleCount, 0)<>0
+        )    
+    `;
+
     config.sql
       .query(
         setFirmAndPeriod(
@@ -291,24 +304,82 @@ export function fix() {
             UPDATE
               LG_{FFF}_{DD}_STLINE
             SET
-              AMOUNT=(WeighingFix.customsWeight / STL.UINFO2),
-              SPECODE=CAST(WeighingFix.customsBundleCount AS varchar(MAX))
-            FROM
-              LG_{FFF}_{DD}_STLINE AS STL,
-              Tbl_WB_{FFF}_{DD}_WeighingFixes AS WeighingFix
-            WHERE
-              STL.LOGICALREF=WeighingFix.syncRef AND
-              (
-                STL.AMOUNT<>(WeighingFix.customsWeight / STL.UINFO2) OR
-                STL.SPECODE<>CAST(WeighingFix.customsBundleCount AS varchar(MAX))
-              ) AND (
-                ISNULL(WeighingFix.customsWeight, 0)<>0 AND
-                ISNULL(WeighingFix.customsBundleCount, 0)<>0
+              TOTAL=PRICE*(WeighingFix.customsWeight / STL.UINFO2),
+              VATMATRAH=PRICE*(WeighingFix.customsWeight / STL.UINFO2),              
+              LINENET=PRICE*(WeighingFix.customsWeight / STL.UINFO2),
+              VATAMNT=(
+                CASE
+                  WHEN VAT=0 THEN 0
+                  ELSE (
+                    PRICE*(WeighingFix.customsWeight / STL.UINFO2)
+                  ) / 100 * VAT
+                END
+              )  
+            FROM                      
+              ${weighingFixSql}
+
+            UPDATE
+              LG_{FFF}_{DD}_STLINEEXCH
+            SET
+              TOTALX=PRICEX*(WeighingFix.customsWeight / STL.UINFO2),  
+              VATMATRAHX=PRICEX*(WeighingFix.customsWeight / STL.UINFO2), 
+              LINENETX=PRICEX*(WeighingFix.customsWeight / STL.UINFO2),
+              VATAMNTX=(
+                CASE
+                  WHEN STL.VAT=0 THEN 0
+                  ELSE (
+                    PRICEX*(WeighingFix.customsWeight / STL.UINFO2)
+                  ) / 100 * STL.VAT
+                END
+              ) 
+            FROM          
+              LG_{FFF}_{DD}_STLINEEXCH AS STE,             
+              ${weighingFixSql} AND
+              STE.TRANSREF=STL.LOGICALREF
+
+            UPDATE
+              LG_{FFF}_{DD}_STFICHE
+            SET
+              TOTALDISCOUNTED=STL.TOTAL,
+              TOTALVAT=STL.VATAMNT,
+              GROSSTOTAL=STL.TOTAL,
+              NETTOTAL=STL.TOTAL+STL.VATAMNT,
+              TRNET=(
+                CASE
+                  WHEN TRRATE=0 THEN 0
+                  ELSE
+                    (
+                      STL.TOTAL+STL.VATAMNT
+                    )/TRRATE
+                END
               )
+            FROM
+              LG_{FFF}_{DD}_STFICHE AS STF,
+              (
+                SELECT
+                  STFICHEREF,
+                  SUM(TOTAL) AS TOTAL,
+                  SUM(VATAMNT) AS VATAMNT
+                FROM
+                  ${weighingFixSql}
+                GROUP BY
+                  STFICHEREF                
+              ) AS STL
+            WHERE
+              STF.LOGICALREF=STL.STFICHEREF  
+
+            UPDATE
+              LG_{FFF}_{DD}_STLINE
+            SET
+              AMOUNT=(WeighingFix.customsWeight / STL.UINFO2),
+              SPECODE=CAST(WeighingFix.customsBundleCount AS varchar(MAX))   
+            FROM                                
+              ${weighingFixSql}             
 
             UPDATE
               LG_XT1110{DD}_{FFF}            
             SET
+              A_BAGA=WeighingFix.customsWeight/WeighingFix.customsBundleCount,
               A_BAGS=WeighingFix.customsBundleCount
             FROM
               LG_XT1110{DD}_{FFF} AS XT,

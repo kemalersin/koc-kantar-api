@@ -545,7 +545,7 @@ export function remove() {
       )
     ).recordset[0];
 
-    if (weighing.syncRef === -1) {
+    if (weighing.syncRef <= 0) {
       return next();
     }
 
@@ -567,7 +567,7 @@ export function remove() {
 
     try {
       if (dispatch) {
-        if (dispatch.EDESPSTATUS === 2 || dispatch.EDESPSTATUS === 3) {
+        if (dispatch.EDESPSTATUS !== 0) {
           next(
             new restifyErrors.BadRequestError(i18n.__("dispatchRemoveError"))
           );

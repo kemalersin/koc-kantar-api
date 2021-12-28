@@ -1,8 +1,10 @@
 import { forEach } from "lodash";
-import { Request } from "restify";
+import { Request, Response, Next } from "restify";
+
+import config from "../../config";
 import { ItemType, PlanType, RemStatus } from "../../constants";
 
-import { getRecords, getSQLDate } from "../../helpers";
+import { getRecords, getSQLDate, handleError, respondWithResult, setFirmAndPeriod } from "../../helpers";
 
 const baseTable = "LG_{FFF}_{DD}_ORFICHE AS ORF";
 
@@ -62,9 +64,17 @@ const tables = `
 `;
 
 const baseFields = `
-  CAST(ORF.SPECODE AS smallint) AS planType,
+  (
+    CASE ORF.TRCODE
+      WHEN 1 THEN CAST(ORF.SPECODE AS smallint)
+      ELSE ${PlanType.Purchase}
+    END
+  ) AS planType,
   ORF.FICHENO AS orderNr,
   ORF.DATE_ AS orderDate,
+  OLN.LOGICALREF AS orderRef,
+  OLN.CLOSED AS closed,  
+  CL.CODE AS clientCode,  
   CL.DEFINITION_ AS clientName,
   IT.CODE AS itemCode,
   IT.NAME AS itemName,
@@ -117,7 +127,6 @@ const baseFields = `
 `;
 
 const condition = `
-  ORF.TRCODE=1 AND
   ORF.CANCELLED=0 AND
   OLN.LINETYPE=0 AND    
   OLN.ORDFICHEREF=ORF.LOGICALREF AND  
@@ -167,7 +176,7 @@ export function query() {
       var searchQuery = "";
 
       buildSearchInfo("ORF.FICHENO", searchInfo.orderNr);
-      buildSearchInfo("ORF.DOCODE", searchInfo.docNr);      
+      buildSearchInfo("ORF.DOCODE", searchInfo.docNr);
       buildSearchInfo("CL.CODE,CL.DEFINITION_", searchInfo.client);
       buildSearchInfo("IT.CODE,IT.NAME", searchInfo.item);
 
@@ -182,21 +191,50 @@ export function query() {
       }
 
       if (+searchInfo.planType) {
-        filter = (+searchInfo.planType === PlanType.DomesticProduct) ?
-          `
+        if (+searchInfo.planType === PlanType.Purchase) {
+          filter = `
             ${filter} AND
-            IT.CARDTYPE=12 AND
-            ORF.SPECODE='0${PlanType.Domestic}'          
-          ` :
-          `
-            ${filter} AND
-            ORF.SPECODE='0${searchInfo.planType}'
-          `;        
+            ORF.TRCODE=2
+          `;
+        } else {
+          filter =
+            +searchInfo.planType === PlanType.DomesticProduct
+              ? `
+                ${filter} AND
+                TRCODE=1 AND
+                IT.CARDTYPE=12 AND
+                ORF.SPECODE='0${PlanType.Domestic}'          
+              `
+          : `
+              ${filter} AND
+              TRCODE=1 AND
+              ORF.SPECODE='0${searchInfo.planType}'
+            `;
+        }
       }
 
+      if (+searchInfo.itemType) {
+          filter = `
+            ${filter} AND (
+              (
+                ${+searchInfo.itemType}=${ItemType.Contract} AND
+                XT.A_FASON=1
+              ) OR (
+                ${+searchInfo.itemType}=${ItemType.Commercial} AND
+                XT.A_TICARI=1
+              ) OR (
+                ${+searchInfo.itemType}=${ItemType.OwnProduct} AND
+                XT.A_FASON=0 AND
+                XT.A_TICARI=0
+              )
+            )   
+          `;
+      }      
+
       if (+searchInfo.remStatus) {
-        filter = +searchInfo.remStatus === RemStatus.Exists ?
-          `
+        filter =
+          +searchInfo.remStatus === RemStatus.Exists
+            ? `
             (
               ${filter}
             ) AND
@@ -206,8 +244,8 @@ export function query() {
               OLN.SHIPPEDAMOUNT * OLN.UINFO2/OLN.UINFO1>0             
             )
               
-          ` :
           `
+            : `
             (
               ${filter}
             ) AND (
@@ -250,4 +288,24 @@ export function query() {
 
     return filter;
   });
+}
+
+export function close() {
+  return (req: Request, res: Response, next: Next) => {
+    config.sql
+      .query(
+        setFirmAndPeriod(
+          `
+            UPDATE
+              LG_{FFF}_{DD}_ORFLINE
+            SET
+              CLOSED=1
+            WHERE
+              LOGICALREF=${req.params.orderRef}
+          `
+        )
+      )
+      .then(respondWithResult(res))
+      .catch(handleError);
+  };
 }

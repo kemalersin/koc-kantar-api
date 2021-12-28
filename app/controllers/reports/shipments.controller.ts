@@ -44,11 +44,11 @@ const baseFields = `
   STF.FICHENO AS dispatchNr,
   STF.DATE_ AS dispatchDate,
   INV.FICHENO AS invoiceNr,
-  [Plan].planNr AS planNr,
-  PlanOrder.realBundleCount AS bundleCount,  
+  [Plan].planNr AS planNr,  
   Driver.name AS driverName,
   Vehicle.plateNr AS plateNr,
   Weighing.secondWeightDate AS lastTransactionDate,
+  CL.CODE AS clientCode,   
   CL.DEFINITION_ AS clientName,
   IT.CODE AS itemCode,
   IT.NAME AS itemName,
@@ -68,6 +68,13 @@ const baseFields = `
     END
   ) AS price,  
   PlanOrder.realAmount AS selfWeight,
+  (
+    CASE ISNULL(WeighingFix.customsBundleCount, 0)
+      WHEN 0 THEN PlanOrder.realBundleCount
+    ELSE
+      WeighingFix.customsBundleCount
+    END
+  ) AS bundleCount,
   ISNULL(WeighingFix.customsWeight, 0) AS customsWeight
 `;
 
@@ -122,8 +129,8 @@ export function query() {
 
       const searchQuery = buildSearchInfo([
         { fields: "ORF.FICHENO", value: searchInfo.orderNr },
-        { fields: "[Plan].planNr", value: searchInfo.planNr },
         { fields: "STF.FICHENO", value: searchInfo.dispatchNr },
+        { fields: "INV.FICHENO", value: searchInfo.invoiceNr },
         { fields: "CL.CODE,CL.DEFINITION_", value: searchInfo.client },
         { fields: "IT.CODE,IT.NAME", value: searchInfo.item },
         { fields: "Carrier.TITLE", value: searchInfo.carrier },
@@ -142,16 +149,35 @@ export function query() {
       }
 
       if (+searchInfo.planType) {
-        filter = (+searchInfo.planType === PlanType.DomesticProduct) ?
-          `
+        filter =
+          +searchInfo.planType === PlanType.DomesticProduct
+            ? `
             ${filter} AND
             IT.CARDTYPE=12 AND
             ORF.SPECODE='0${PlanType.Domestic}'          
-          ` :
           `
+            : `
             ${filter} AND
             ORF.SPECODE='0${searchInfo.planType}'
-          `;        
+          `;
+      }
+
+      if (+searchInfo.itemType) {
+        filter = `
+          ${filter} AND (
+            (
+              ${+searchInfo.itemType}=${ItemType.Contract} AND
+              XT.A_FASON=1
+            ) OR (
+              ${+searchInfo.itemType}=${ItemType.Commercial} AND
+              XT.A_TICARI=1
+            ) OR (
+              ${+searchInfo.itemType}=${ItemType.OwnProduct} AND
+              XT.A_FASON=0 AND
+              XT.A_TICARI=0
+            )
+          )   
+        `;
       }
 
       if (+searchInfo.weighbridge) {
