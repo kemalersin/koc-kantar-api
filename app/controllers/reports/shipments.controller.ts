@@ -34,7 +34,20 @@ const tables = `
       ON INV.LOGICALREF=STL.INVOICEREF
   LEFT OUTER JOIN
     LG_XT1110{DD}_{FFF} AS XT
-      ON XT.PARLOGREF=STL.LOGICALREF              
+      ON XT.PARLOGREF=STL.LOGICALREF 
+  LEFT OUTER JOIN
+    (
+      SELECT
+        SOURCELINK,
+        SUM(AMOUNT * UINFO2/UINFO1) AS AMOUNT
+      FROM
+        LG_{FFF}_{DD}_STLINE
+      WHERE
+        TRCODE=3 AND
+        SOURCELINK<>0
+      GROUP BY
+        SOURCELINK        
+    ) AS RTL ON RTL.SOURCELINK=STL.LOGICALREF            
 `;
 
 const baseFields = `
@@ -75,7 +88,9 @@ const baseFields = `
       WeighingFix.customsBundleCount
     END
   ) AS bundleCount,
-  ISNULL(WeighingFix.customsWeight, 0) AS customsWeight
+  ISNULL(WeighingFix.customsWeight, 0) AS customsWeight,
+  ISNULL(RTL.AMOUNT, 0) AS returnWeight,
+  XT.A_LOT AS lot
 `;
 
 const condition = `

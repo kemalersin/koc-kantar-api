@@ -117,7 +117,6 @@ export function insert() {
                 FROM
                     LG_{FFF}_{DD}_STFICHE
                 WHERE
-                    TRCODE=${trCode} AND
                     FICHENO LIKE '${prefix}[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]'
                 ORDER BY
                     FICHENO DESC

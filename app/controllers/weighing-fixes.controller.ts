@@ -58,7 +58,15 @@ const baseFields = `
 const condition = `
   [Plan].planType<>${PlanType.Purchase} AND
   PlanOrder.[plan]=[Plan].id AND
-  Weighing.[plan]=[Plan].id AND    
+  Weighing.[plan]=[Plan].id AND   
+  (
+    PlanOrder.marked IS NULL OR
+    PlanOrder.marked=0
+  ) AND            
+  (
+    PlanOrder.deleteInWeighing IS NULL OR
+    PlanOrder.deleteInWeighing=0
+  ) AND   
   OLN.LOGICALREF=PlanOrder.[order] AND  
   ORF.LOGICALREF=OLN.ORDFICHEREF AND  
   (STF.SPECODE='0${PlanType.ExportRegistered}' OR STF.SPECODE='0${PlanType.Export}' OR STF.SPECODE='0${PlanType.UsdInvoice}') AND
