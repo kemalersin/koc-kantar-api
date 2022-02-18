@@ -201,13 +201,13 @@ export function query() {
             +searchInfo.planType === PlanType.DomesticProduct
               ? `
                 ${filter} AND
-                TRCODE=1 AND
+                ORF.TRCODE=1 AND
                 IT.CARDTYPE=12 AND
                 ORF.SPECODE='0${PlanType.Domestic}'          
               `
           : `
               ${filter} AND
-              TRCODE=1 AND
+              ORF.TRCODE=1 AND
               ORF.SPECODE='0${searchInfo.planType}'
             `;
         }

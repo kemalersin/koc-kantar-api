@@ -83,6 +83,7 @@ const fields = `
   ITM.LOGICALREF AS [item.id],  
   ITM.CODE AS [item.code],  
   ITM.NAME AS [item.name],    
+  ITM.CARDTYPE AS [item.cardType],
   WHS.NR AS [warehouse.id],
   WHS.NAME AS [warehouse.name],
 

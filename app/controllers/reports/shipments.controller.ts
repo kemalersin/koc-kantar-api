@@ -97,6 +97,10 @@ const condition = `
   [Plan].planType<>${PlanType.Purchase} AND
   PlanOrder.[plan]=[Plan].id AND
   (
+    PlanOrder.marked IS NULL OR
+    PlanOrder.marked=0
+  ) AND   
+  (
     PlanOrder.deleteInWeighing IS NULL OR
     PlanOrder.deleteInWeighing=0
   ) AND
