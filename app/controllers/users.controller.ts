@@ -20,7 +20,7 @@ import {
 } from "../helpers";
 
 const baseTable = "Tbl_WB_Users";
-const baseFields = "id,username,email,name,role,inactive,weighbridges";
+const baseFields = "id,username,email,name,role,inactive,canSeePrices,weighbridges";
 
 function authenticate(user: User, password: string, callback: Function) {
   if (!callback) {
@@ -167,7 +167,7 @@ export function auth() {
       const { iat, exp } = <any>jwt.decode(token);
 
       res.send(
-        merge(pick(user, "id", "name", "username", "role", "weighbridges"), {
+        merge(pick(user, "id", "name", "username", "role", "canSeePrices", "weighbridges"), {
           iat,
           exp,
           token,

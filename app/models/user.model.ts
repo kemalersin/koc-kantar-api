@@ -8,4 +8,5 @@ export default interface IUser {
     name?: string;  
     weighbridges?: string;
     inactive?: boolean;
+    canSeePrices?: boolean;
   }

@@ -348,7 +348,13 @@ export function getRecords(
 
     const recordset = transform(
       result.recordset,
-      (result: any, value: any) => result.push(deepen(value)),
+      (result: any, value: any) => {
+        if (!req.user.canSeePrices) {
+          delete value["price"];
+        }
+
+        result.push(deepen(value))
+      },
       []
     );
 

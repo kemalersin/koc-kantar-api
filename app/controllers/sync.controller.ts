@@ -51,10 +51,15 @@ export function insert() {
                 SELECT                    
                     ORF.*,
                     CL.CODE AS CLCODE,
-                    CL.PROFILEID AS PROFILEID
+                    CL.PROFILEID AS PROFILEID,
+                    ISNULL(EXC.RATES1, ORF.TRRATE) AS PRICERATE
                 FROM
                     LG_{FFF}_CLCARD AS CL,
                     LG_{FFF}_{DD}_ORFICHE AS ORF
+                    LEFT OUTER JOIN
+                      LG_EXCHANGE_{FFF} AS EXC ON
+                        EXC.CRTYPE=ORF.TRCURR AND
+                        EXC.EDATE=CONVERT(date, GETDATE())
                 WHERE
                     CL.LOGICALREF=ORF.CLIENTREF AND
                     ORF.LOGICALREF=(                        
@@ -225,7 +230,7 @@ export function insert() {
     body.CURRSEL_DETAILS = order.LINEEXCTYP;
 
     body.CURR_TRANSACTION = order.TRCURR;
-    body.TC_RATE = order.TRRATE;
+    body.TC_RATE = order.PRICERATE;
 
     body.DEDUCTIONPART1 = order.DEDUCTIONPART1;
     body.DEDUCTIONPART2 = order.DEDUCTIONPART2;
@@ -302,21 +307,25 @@ export function insert() {
               `
             SELECT
               OLN.*,
+              ORF.TRRATE AS PRICERATE,
               ITM.CODE AS ITEMCODE,
               USL.CODE AS UNITCODE
             FROM
               LG_{FFF}_ITEMS AS ITM,
               LG_{FFF}_UNITSETL AS USL,
-              LG_{FFF}_{DD}_ORFLINE AS OLN
+              LG_{FFF}_{DD}_ORFLINE AS OLN,
+              LG_{FFF}_{DD}_ORFICHE AS ORF
             WHERE
               ITM.LOGICALREF=OLN.STOCKREF AND
               USL.LOGICALREF=OLN.UOMREF AND
+              ORF.LOGICALREF=OLN.ORDFICHEREF AND
               OLN.LOGICALREF=${planOrder.order}
           `
             )
           )
-          .then(async (order: any) => {
-            const line = order.recordset[0];
+          .then(async (orderLine: any) => {
+            const line = orderLine.recordset[0];
+            const edtPrice = line.PRICERATE ? (line.PRICE / line.PRICERATE) : line.PRICE;
 
             if (isPurchase) {
               line.SOURCEINDEX = planOrder.warehouse;
@@ -370,9 +379,12 @@ export function insert() {
               SOURCEINDEX: line.SOURCEINDEX,
               SOURCECOSTGRP: line.SOURCECOSTGRP,
               QUANTITY: planOrder.realAmount / (line.UINFO2 / line.UINFO1),
-              PRICE: line.PRICE,
-              CURR_TRANSACTION: line.TRCURR,
-              TC_XRATE: line.TRRATE,
+              PRICE: order.PRICERATE ? edtPrice * order.PRICERATE : line.PRICE,
+              CURR_TRANSACTION: order.TRCURR,              
+              TC_XRATE: order.PRICERATE,
+              EDT_CURR: order.TRCURR,
+              EDT_PRICE: edtPrice,
+              EXCHLINE_PRICE: edtPrice,
               UNIT_CODE: line.UNITCODE,
               UNIT_CONV1: line.UINFO1,
               UNIT_CONV2: line.UINFO2,
@@ -401,6 +413,17 @@ export function insert() {
               json: body,
             }
           );
+
+/*           await config.sql.query(
+            setFirmAndPeriod(
+              `
+                INSERT INTO
+                  Tbl_WB_{FFF}_{DD}_RestLog
+                  (weighing, body)
+                  VALUES (${req.params.id}, '${JSON.stringify(body)}')
+              `
+            )
+          ); */
 
           await config.sql.query(
             setFirmAndPeriod(

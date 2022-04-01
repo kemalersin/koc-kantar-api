@@ -33,8 +33,38 @@ const tables = `
         Tbl_WB_{FFF}_{DD}_PlanOrders
       GROUP BY
         [plan]
-    ) AS PlanOrders
-      ON PlanOrders.[plan]=[Plan].id
+    ) AS PlanOrders ON PlanOrders.[plan]=[Plan].id
+  LEFT OUTER JOIN
+    (
+      SELECT
+        ORF.DOCODE AS docNr,
+        planOrder.[plan]
+      FROM
+        LG_{FFF}_{DD}_ORFICHE AS ORF,
+        LG_{FFF}_{DD}_ORFLINE AS ORL,
+        Tbl_WB_{FFF}_{DD}_PlanOrders AS planOrder
+      WHERE
+        ORF.LOGICALREF=ORL.ORDFICHEREF AND
+        ORL.LOGICALREF=planOrder.[order] AND        
+        planOrder.id IN (
+          SELECT
+            MAX(id)
+          FROM
+            Tbl_WB_{FFF}_{DD}_PlanOrders            
+          WHERE
+          [plan]=planOrder.[plan] AND
+          (
+            marked IS NULL OR
+            marked=0
+          ) AND (
+            deleteInWeighing IS NULL OR
+            deleteInWeighing=0
+          )          
+        )
+      GROUP BY
+        ORF.DOCODE,
+        planOrder.[plan]
+    ) AS Orders ON Orders.[plan]=[Plan].id      
   LEFT OUTER JOIN
     LG_{FFF}_CLCARD AS Client ON Client.LOGICALREF=[Plan].client
   LEFT OUTER JOIN
@@ -59,6 +89,7 @@ const baseFields = `
     [Plan].notes AS notes,
     [Plan].createInWeighing AS createInWeighing,
     PlanOrders.planAmount AS planAmount,
+    Orders.docNr AS docNr,     
     Client.LOGICALREF AS [client.id],
     Client.CODE AS [client.code],
     Client.DEFINITION_ AS [client.name],  

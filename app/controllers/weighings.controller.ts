@@ -30,9 +30,40 @@ const tables = `
   LEFT OUTER JOIN
     Tbl_WB_Vehicles AS Vehicle ON Vehicle.id=VehicleEntrance.vehicle      
   LEFT OUTER JOIN
-    Tbl_WB_{FFF}_{DD}_Plans AS [Plan] ON [Plan].id=Weighing.[plan]   
+    Tbl_WB_{FFF}_{DD}_Plans AS [Plan] ON [Plan].id=Weighing.[plan]       
   LEFT OUTER JOIN
     LG_{FFF}_CLCARD AS Client ON Client.LOGICALREF=[Plan].client 
+  LEFT OUTER JOIN
+    (
+      SELECT
+        ORF.DOCODE AS docNr,
+        planOrder.[plan]
+      FROM
+        LG_{FFF}_{DD}_ORFICHE AS ORF,
+        LG_{FFF}_{DD}_ORFLINE AS ORL,
+        Tbl_WB_{FFF}_{DD}_PlanOrders AS planOrder
+      WHERE
+        ORF.LOGICALREF=ORL.ORDFICHEREF AND
+        ORL.LOGICALREF=planOrder.[order] AND        
+        planOrder.id IN (
+          SELECT
+            MAX(id)
+          FROM
+            Tbl_WB_{FFF}_{DD}_PlanOrders            
+          WHERE
+          [plan]=planOrder.[plan] AND
+          (
+            marked IS NULL OR
+            marked=0
+          ) AND (
+            deleteInWeighing IS NULL OR
+            deleteInWeighing=0
+          )          
+        )
+      GROUP BY
+        ORF.DOCODE,
+        planOrder.[plan]
+    ) AS [Order] ON [Order].[plan]=[Plan].id
 `;
 
 const baseFields = `
@@ -54,7 +85,8 @@ const baseFields = `
     [Plan].planType AS [plan.planType],
     [Plan].status AS [plan.status],           
     [Plan].notes AS [plan.notes],       
-    VehicleEntrance.id AS [plan.vehicleEntrance.id],    
+    VehicleEntrance.id AS [plan.vehicleEntrance.id],   
+    [Order].docNr AS docNr, 
     Client.LOGICALREF AS [plan.client.id],
     Client.CODE AS [plan.client.code],
     Client.DEFINITION_ AS [plan.client.name],  
@@ -106,7 +138,7 @@ export function beforeUpsert() {
     delete req.body.plan;
     delete req.body.manual;
 
-    if (req.params.id) {
+    if (req.params.id && req.body.secondWeight) {
       req.body.secondWeightDate = new Date();
       return next();
     }
