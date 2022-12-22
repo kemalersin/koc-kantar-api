@@ -26,6 +26,7 @@ const baseFields = `
         WHEN ${LogOperationType.Create} THEN 'Ekleme'
         WHEN ${LogOperationType.Update} THEN 'Değiştirme'
         WHEN ${LogOperationType.Delete} THEN 'Silme'
+        WHEN ${LogOperationType.Call} THEN 'Çağırma'        
         ELSE 'Bölme'
       END
     ) AS operation

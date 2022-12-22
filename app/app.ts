@@ -53,7 +53,7 @@ i18n.configure({
   directory: `${__dirname}/locales`,
 });
 
-i18n.setLocale("tr");
+i18n.setLocale("en");
 moment.updateLocale("tr", {});
 
 server.use(restify.plugins.acceptParser(server.acceptable));

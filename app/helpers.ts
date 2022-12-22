@@ -39,9 +39,11 @@ export function deepen(obj: any) {
 }
 
 export function setFirmAndPeriod(query: string) {
-  return query ? query
-    .replace(/{FFF}/g, config.erpFirmNr)
-    .replace(/{DD}/g, config.erpPeriodNr) : '';
+  return query
+    ? query
+        .replace(/{FFF}/g, config.erpFirmNr)
+        .replace(/{DD}/g, config.erpPeriodNr)
+    : "";
 }
 
 export function validationError(res: Response, statusCode?: number) {
@@ -102,7 +104,13 @@ export function setUser() {
   };
 }
 
-export async function setLog(tableName: string, record: number, req: Request, operation: number, notes: string = "") {
+export async function setLog(
+  tableName: string,
+  record: number,
+  req: Request,
+  operation: number,
+  notes: string = ""
+) {
   if (["Tbl_WB_Drivers", "Tbl_WB_Vehicles"].indexOf(tableName) !== -1) {
     return;
   }
@@ -111,8 +119,9 @@ export async function setLog(tableName: string, record: number, req: Request, op
   const weighingsTableName = setFirmAndPeriod("Tbl_WB_{FFF}_{DD}_Weighings");
 
   if (tableName === weighingsTableName && !notes) {
-    const weighing = (await config.sql.query(
-      `
+    const weighing = (
+      await config.sql.query(
+        `
         SELECT
           secondWeight
         FROM
@@ -120,15 +129,15 @@ export async function setLog(tableName: string, record: number, req: Request, op
         WHERE
           id=${record}
       `
-    )).recordset[0];
+      )
+    ).recordset[0];
 
     notes = weighing.secondWeight ? "2. Tartım" : "1. Tartım";
-    notes = `${notes} (${get(req, "manual") ? "Elle" : "Otomatik"})`
+    notes = `${notes} (${get(req, "manual") ? "Elle" : "Otomatik"})`;
   }
 
-  config.sql
-    .query(
-      `
+  config.sql.query(
+    `
         INSERT INTO
           Tbl_WB_Logs
           (
@@ -148,7 +157,7 @@ export async function setLog(tableName: string, record: number, req: Request, op
             GETDATE()
           )
       `
-    )
+  );
 }
 
 export function convertRefs(refFields: string[]) {
@@ -183,27 +192,28 @@ export function getWeighbridgeFilter(user: User, idField: string) {
     `;
 }
 
-export function buildSearchInfo (buildArray: Array<any>) {
+export function buildSearchInfo(buildArray: Array<any>) {
   const build = (buildInfo: any) => {
     const fieldList = buildInfo.fields.split(",");
 
     var orQuery = "";
-  
+
     forEach(fieldList, (field: string) => {
-      orQuery += (orQuery ? " OR " : "") + `${field} LIKE '%${buildInfo.value}%'`;
+      orQuery +=
+        (orQuery ? " OR " : "") + `${field} LIKE '%${buildInfo.value}%'`;
     });
-  
+
     if (buildInfo.value) {
       searchQuery += `${searchQuery ? " AND " : ""}(${orQuery})`;
     }
-  }
+  };
 
   var searchQuery = "";
 
   forEach(buildArray, (buildInfo: any) => build(buildInfo));
 
   return searchQuery;
-};
+}
 
 export function checkUser() {
   return async (req: Request, res: Response, next: Next) => {
@@ -309,9 +319,7 @@ export function getRecords(
 
     baseTable = setFirmAndPeriod(baseTable);
 
-    tables = !tables
-      ? baseTable
-      : setFirmAndPeriod(tables);
+    tables = !tables ? baseTable : setFirmAndPeriod(tables);
 
     const totalCount = (
       await config.sql.query(`
@@ -353,7 +361,7 @@ export function getRecords(
           delete value["price"];
         }
 
-        result.push(deepen(value))
+        result.push(deepen(value));
       },
       []
     );
@@ -408,7 +416,13 @@ export function createRecord(
         .query(`INSERT INTO ${table} (${fieldList}) VALUES(${valueList})`)
         .then(() =>
           uniqueField
-            ? getRecord(table, fields, uniqueField, uniqueValue, true)(req, res, next)
+            ? getRecord(
+                table,
+                fields,
+                uniqueField,
+                uniqueValue,
+                true
+              )(req, res, next)
             : res.send()
         )
         .catch((error) => next(new restifyErrors.InternalServerError(error)));
@@ -433,7 +447,10 @@ export function updateRecord(
       const id = req.params.id;
       const updates = map(
         req.body,
-        (value, key) => `${key}='${value === null ? "" : value.toString().trimStart().trimEnd()}'`
+        (value, key) =>
+          `${key}='${
+            value === null ? "" : value.toString().trimStart().trimEnd()
+          }'`
       ).join(",");
 
       table = setFirmAndPeriod(table);

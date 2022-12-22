@@ -16,14 +16,14 @@ import app from "../app";
 
 const baseTable = "Tbl_WB_Weighbridges";
 const baseFields =
-  "id, name, description, dispatchPrefix, ISNULL(tolerance, 0) AS tolerance, connectKey";
+  "id, name, description, dispatchPrefix, ISNULL(weighingTolerance, 0) AS weighingTolerance, ISNULL(orderTolerance, 0) AS orderTolerance, connectKey";
 
 export function setWeight() {
   return (req: Request, res: Response, next: Next) => {
     const connectKey = req.body?.connectKey;
     const weight: number = +req.body?.weight;
 
-    if (!(connectKey && weight)) {
+    if (!connectKey) {
       next(new restifyErrors.NotAcceptableError());
       return;
     }

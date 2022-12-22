@@ -780,14 +780,7 @@ export function split() {
                       Tbl_WB_{FFF}_{DD}_PlanOrders
                     SET
                       originalAmount=planAmount,
-                      originalBundleWeight=planBundleWeight,  
-
-                      planBundleCount=CEILING(planAmount/planBundleWeight),                      
-                      originalBundleCount=CEILING(planAmount/planBundleWeight),
-
-                      realAmount=planAmount,
-                      realBundleCount=CEILING(planAmount/planBundleWeight),
-                      realBundleWeight=planAmount/CEILING(planAmount/planBundleWeight)
+                      realAmount=planAmount
                     WHERE
                       [plan]=${req.params.id} OR
                       [plan] IN (
@@ -877,8 +870,6 @@ export function split() {
                     [plan],
                     [order],
                     planAmount,
-                    planBundleCount,                    
-                    planBundleWeight,
                     marked,
                     createInWeighing,
                     deleteInWeighing
@@ -887,9 +878,7 @@ export function split() {
                   SELECT
                     [Plan].id,
                     PlanOrder.[order],
-                    FLOOR(PlanOrder.originalAmount/${splitAmount}),
-                    CEILING(FLOOR(PlanOrder.originalAmount/${splitAmount})/PlanOrder.planBundleWeight),
-                    PlanOrder.planBundleWeight,                 
+                    FLOOR(PlanOrder.originalAmount/${splitAmount}),            
                     0,
                     0,
                     0
@@ -933,9 +922,7 @@ export function split() {
           UPDATE
             Tbl_WB_{FFF}_{DD}_PlanOrders
           SET
-            originalAmount=planAmount,
-            originalBundleCount=planBundleCount,
-            originalBundleWeight=planBundleWeight
+            originalAmount=planAmount
           WHERE
             [plan]=${req.params.id}
         `

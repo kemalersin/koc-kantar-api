@@ -12,7 +12,8 @@ router.get("/vehicle-entrances/by-driver", vehicleEntrances.getByDriver());
 router.get("/vehicle-entrances/by-vehicle", vehicleEntrances.getByVehicle());
 router.get("/vehicle-entrances/:id", vehicleEntrances.detail());
 router.get("/vehicle-entrances", vehicleEntrances.query());
-router.post("/vehicle-entrances", vehicleEntrances.init(), convertDates(dateFields), convertRefs(refFields), vehicleEntrances.insert());
+router.post("/vehicle-entrances", vehicleEntrances.check(), vehicleEntrances.init(), convertDates(dateFields), convertRefs(refFields), vehicleEntrances.insert());
+router.post("/vehicle-entrances/call", vehicleEntrances.call());
 router.put("/vehicle-entrances/:id", vehicleEntrances.init(), convertDates(dateFields), convertRefs(refFields), vehicleEntrances.update());
 router.del("/vehicle-entrances/:id", vehicleEntrances.remove());
 

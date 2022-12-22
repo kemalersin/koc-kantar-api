@@ -7,7 +7,6 @@ export default interface IWeighingFix {
   clientName: string;
   itemCode: string;
   itemName: string;
-  ficheType: number;  
   selfWeight: number;
   selfBundleCount: number;
   dispatchWeight: number;

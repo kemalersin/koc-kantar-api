@@ -9,6 +9,7 @@ const router = new Router();
 const refFields = ["vehicleEntrance"];
 const dateFields = ["firstWeightDate", "secondWeightDate"];
 
+router.get("/external-weighings/clients", externalWeighings.clients());
 router.get("/external-weighings/items", externalWeighings.items());
 router.get("/external-weighings/:id", externalWeighings.detail());
 router.get("/external-weighings", externalWeighings.query());

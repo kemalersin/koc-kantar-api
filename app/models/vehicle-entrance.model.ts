@@ -12,6 +12,8 @@ export default interface IVehicleEntrance {
     status: number;    
     entranceDate: Date;
     approveDate: Date;
-    lastTransactionDate: Date;    
+    lastTransactionDate: Date;  
+    hasMail: boolean;  
+    hold: boolean;
     notes: String;
 }

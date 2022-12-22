@@ -3,6 +3,7 @@ export default interface IDriver {
     driverNr: string;
     name: string;
     tckNr: string;    
+    isForeign: boolean;    
     docNr: string;     
     docBeginDate: Date;         
     docEndDate: Date;             

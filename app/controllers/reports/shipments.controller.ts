@@ -1,7 +1,7 @@
 import { Request, Response, Next } from "restify";
 
 import config from "../../config";
-import { ItemType, PlanType } from "../../constants";
+import { PlanType } from "../../constants";
 import {
   buildSearchInfo,
   getRecords,
@@ -27,14 +27,8 @@ const tables = `
   LG_{FFF}_{DD}_STFICHE AS STF,    
   LG_{FFF}_{DD}_STLINE AS STL
   LEFT OUTER JOIN
-    Tbl_WB_{FFF}_{DD}_WeighingFixes AS WeighingFix
-      ON WeighingFix.syncRef=STL.LOGICALREF
-  LEFT OUTER JOIN
     LG_{FFF}_{DD}_INVOICE AS INV
       ON INV.LOGICALREF=STL.INVOICEREF
-  LEFT OUTER JOIN
-    LG_XT1110{DD}_{FFF} AS XT
-      ON XT.PARLOGREF=STL.LOGICALREF 
   LEFT OUTER JOIN
     (
       SELECT
@@ -52,26 +46,29 @@ const tables = `
 
 const baseFields = `
   STL.LOGICALREF AS id,
-  CAST(ORF.SPECODE AS smallint) AS planType,  
+  (
+    CASE ORF.CYPHCODE
+      WHEN 'AT' THEN ${PlanType.Transfer}
+      ELSE
+        CASE ORF.TRCODE
+          WHEN 1 THEN ${PlanType.Domestic}
+          ELSE ${PlanType.Purchase}
+        END
+      END
+  ) AS planType,
   ORF.FICHENO AS orderNr,
   STF.FICHENO AS dispatchNr,
   STF.DATE_ AS dispatchDate,
   INV.FICHENO AS invoiceNr,
   [Plan].planNr AS planNr,  
   Driver.name AS driverName,
+  Driver.phoneNr AS phoneNr,  
   Vehicle.plateNr AS plateNr,
   Weighing.secondWeightDate AS lastTransactionDate,
   CL.CODE AS clientCode,   
   CL.DEFINITION_ AS clientName,
   IT.CODE AS itemCode,
   IT.NAME AS itemName,
-  (
-    CASE
-      WHEN CAST(ISNULL(XT.A_FASON, 0) AS bit)=1 THEN ${ItemType.Contract}
-      WHEN CAST(ISNULL(XT.A_TICARI, 0) AS bit)=1 THEN ${ItemType.Commercial}
-      ELSE ${ItemType.OwnProduct}
-    END      
-  ) AS itemType,  
   (
     CASE
       WHEN STL.TRRATE=0 THEN
@@ -81,20 +78,12 @@ const baseFields = `
     END
   ) AS price,  
   PlanOrder.realAmount AS selfWeight,
-  (
-    CASE ISNULL(WeighingFix.customsBundleCount, 0)
-      WHEN 0 THEN PlanOrder.realBundleCount
-    ELSE
-      WeighingFix.customsBundleCount
-    END
-  ) AS bundleCount,
-  ISNULL(WeighingFix.customsWeight, 0) AS customsWeight,
-  ISNULL(RTL.AMOUNT, 0) AS returnWeight,
-  XT.A_LOT AS lot
+  ISNULL(PlanOrder.condition, 1) AS condition,
+  (STL.AMOUNT * STL.UINFO2/STL.UINFO1) AS dispatchWeight,
+  ISNULL(RTL.AMOUNT, 0) AS returnWeight
 `;
 
 const condition = `
-  [Plan].planType<>${PlanType.Purchase} AND
   PlanOrder.[plan]=[Plan].id AND
   (
     PlanOrder.marked IS NULL OR
@@ -113,7 +102,10 @@ const condition = `
   STF.CANCELLED=0 AND
   STF.LOGICALREF=Weighing.syncRef AND  
   STL.STFICHEREF=Weighing.syncRef AND
-  STL.ORDTRANSREF=PlanOrder.[order] AND
+  (
+    STL.ORDTRANSREF=PlanOrder.[order] OR
+    (ORF.CYPHCODE='AT' AND STL.TRCODE=25 AND STL.IOCODE=2)
+  ) AND
   STL.LINETYPE=0 AND
   IT.LOGICALREF=STL.STOCKREF AND
   CL.LOGICALREF=STF.CLIENTREF
@@ -168,35 +160,17 @@ export function query() {
       }
 
       if (+searchInfo.planType) {
-        filter =
-          +searchInfo.planType === PlanType.DomesticProduct
-            ? `
-            ${filter} AND
-            IT.CARDTYPE=12 AND
-            ORF.SPECODE='0${PlanType.Domestic}'          
-          `
-            : `
-            ${filter} AND
-            ORF.SPECODE='0${searchInfo.planType}'
-          `;
+        if (+searchInfo.planType === PlanType.Transfer) {
+          filter = `${filter} AND ORF.CYPHCODE='AT'`;
+        } else if (+searchInfo.planType === PlanType.Purchase) {
+          filter = `${filter} AND ORF.TRCODE=2 AND ORF.CYPHCODE<>'AT'`;
+        }
+      } else {
+        filter = `${filter} AND [Plan].planType NOT IN (${PlanType.Purchase}, ${PlanType.Transfer})`;
       }
 
-      if (+searchInfo.itemType) {
-        filter = `
-          ${filter} AND (
-            (
-              ${+searchInfo.itemType}=${ItemType.Contract} AND
-              XT.A_FASON=1
-            ) OR (
-              ${+searchInfo.itemType}=${ItemType.Commercial} AND
-              XT.A_TICARI=1
-            ) OR (
-              ${+searchInfo.itemType}=${ItemType.OwnProduct} AND
-              XT.A_FASON=0 AND
-              XT.A_TICARI=0
-            )
-          )   
-        `;
+      if (+searchInfo.condition) {
+        filter = `${filter} AND ISNULL(PlanOrder.Condition, 1)=${searchInfo.condition}`;
       }
 
       if (+searchInfo.weighbridge) {

@@ -12,8 +12,9 @@ export default interface IOrder {
     item: Item;
     lot: string;    
     itemType: number;
-    orderAmount: number;
+    orderAmount: number;    
     shippedAmount: number;    
+    remAmount: number;        
     orderBundleCount: number;    
     orderBundleWeight: number;            
     price: number;

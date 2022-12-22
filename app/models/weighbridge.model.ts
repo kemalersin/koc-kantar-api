@@ -3,6 +3,7 @@ export default interface IWeighbridge {
     name: string;
     description: string;
     dispatchPrefix: string;
-    tolerance: number;
+    weighingTolerance: number;
+    orderTolerance: number;    
     connectKey: string;
   }

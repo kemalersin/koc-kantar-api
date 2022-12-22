@@ -5,7 +5,7 @@ import restifyErrors from "restify-errors";
 import { Request, Response, Next } from "restify";
 
 import config from "../config";
-import { PlanType, LogOperationType } from "../constants";
+import { LogOperationType } from "../constants";
 import { setLog, setFirmAndPeriod } from "../helpers";
 
 const got = require("got");
@@ -51,17 +51,31 @@ export function insert() {
                 SELECT                    
                     ORF.*,
                     CL.CODE AS CLCODE,
-                    CL.PROFILEID AS PROFILEID,
-                    ISNULL(EXC.RATES1, ORF.TRRATE) AS PRICERATE
+                    CL.PROFILEID AS PROFILEID, 
+                    ISNULL(RV.CODE, '') AS SHIPACCCODE,                
+                    ISNULL(SH.CODE, '') AS SHIPCODE,   
+                    ISNULL(SH.NAME, '') AS SHIPDEF,                       
+                    ISNULL(SLS.CODE, '') AS SALESMANCODE,   
+                    ISNULL(EXC.RATES1, ORF.TRRATE) AS PRICERATE                    
                 FROM
                     LG_{FFF}_CLCARD AS CL,
                     LG_{FFF}_{DD}_ORFICHE AS ORF
+
+                    LEFT OUTER JOIN
+                      LG_{FFF}_CLCARD AS RV ON RV.LOGICALREF=ORF.RECVREF
+
+                    LEFT OUTER JOIN
+                      LG_{FFF}_SHIPINFO AS SH ON SH.LOGICALREF=ORF.SHIPINFOREF                    
+
+                    LEFT OUTER JOIN
+                      LG_SLSMAN AS SLS ON SLS.LOGICALREF=ORF.SALESMANREF 
+
                     LEFT OUTER JOIN
                       LG_EXCHANGE_{FFF} AS EXC ON
                         EXC.CRTYPE=ORF.TRCURR AND
                         EXC.EDATE=CONVERT(date, GETDATE())
                 WHERE
-                    CL.LOGICALREF=ORF.CLIENTREF AND
+                    CL.LOGICALREF=ORF.CLIENTREF AND                    
                     ORF.LOGICALREF=(                        
                         SELECT
                             TOP 1 OLN.ORDFICHEREF
@@ -71,7 +85,6 @@ export function insert() {
                             LG_{FFF}_{DD}_ORFLINE AS OLN
                         WHERE
                             OLN.LOGICALREF=PlanOrders.[order] AND
-
                             PlanOrders.[plan]=Weighings.[plan] AND
                             Weighings.id=${req.params.id}
                     )
@@ -91,22 +104,32 @@ export function insert() {
                   SELECT
                     Drivers.name AS driverName,
                     Drivers.tckNr AS driverTckNr,
+                    Drivers.phoneNr AS phoneNr,
                     Vehicles.plateNr AS plateNr,                    
                     Vehicles.trailerNr AS trailerNr,                                        
                     Weighbridges.dispatchPrefix AS dispatchPrefix,
+                    Plans.planNr AS planNr,
+                    Weighings.firstWeight AS firstWeight,
+                    Weighings.secondWeight AS secondWeight,
+                    ABS(Weighings.secondWeight-Weighings.firstWeight) AS netWeight,
+                    ISNULL(SHA.CODE, '') AS carrier,
                     ISNULL(Weighings.notes, '') AS notes                 
                   FROM
+                      Tbl_WB_{FFF}_{DD}_Weighings AS Weighings,
+                      Tbl_WB_{FFF}_{DD}_Plans AS Plans,
                       Tbl_WB_Drivers AS Drivers,                  
                       Tbl_WB_Vehicles AS Vehicles,                        
                       Tbl_WB_Weighbridges AS Weighbridges,
-                      Tbl_WB_VehicleEntrances AS VehicleEntrances,
-                      Tbl_WB_{FFF}_{DD}_Weighings AS Weighings
+                      Tbl_WB_VehicleEntrances AS VehicleEntrances
+                  LEFT OUTER JOIN
+                      L_SHPAGENT AS SHA ON SHA.LOGICALREF=VehicleEntrances.carrier
                   WHERE
                       Drivers.id=VehicleEntrances.driver AND
                       Vehicles.id=VehicleEntrances.vehicle AND
                       Weighbridges.id=VehicleEntrances.weighbridge AND
                       VehicleEntrances.id=Weighings.vehicleEntrance AND
-                      Weighings.id=${req.params.id}
+                      Weighings.id=${req.params.id} AND
+                      Plans.id=Weighings.[plan]
               `
         )
       )
@@ -141,8 +164,6 @@ export function insert() {
           `
             SELECT
               PlanOrders.*,              
-              CAST(ISNULL(XT.A_FASON, 0) AS bit) AS isContract,
-              CAST(ISNULL(XT.A_TICARI, 0) AS bit) AS isMerchant,
               ISNULL(FCT.PROCUREINVEN, OLN.SOURCEINDEX) AS sourceIndex
             FROM
               Tbl_WB_{FFF}_{DD}_PlanOrders AS PlanOrders,
@@ -150,11 +171,7 @@ export function insert() {
               Tbl_WB_{FFF}_{DD}_Weighings AS Weighings,
 
               LG_{FFF}_{DD}_ORFLINE AS OLN
-
-              LEFT OUTER JOIN
-                LG_XT1070{DD}_{FFF} AS XT
-                  ON XT.PARLOGREF=OLN.LOGICALREF 
-                  
+                 
               LEFT OUTER JOIN
                 LG_{FFF}_ITMFACTP AS FCT
                   ON FCT.ITEMREF=OLN.STOCKREF               
@@ -179,7 +196,7 @@ export function insert() {
     const date = new Date();
 
     const isPurchase = order.TRCODE === 2;
-    const planType = +order.SPECODE;
+    const isTransfer = order.CYPHCODE === "AT";
 
     var body: any = {
       DataObjectParameter: {
@@ -195,15 +212,29 @@ export function insert() {
       65536 * date.getMinutes() +
       16777216 * date.getHours();
 
-    body.DOC_DATE = body.DATE;
-    body.DOC_TIME = body.TIME;
-
     body.DOC_NUMBER = req.body.doCode || order.DOCODE || "";
 
-    body.SHIP_DATE = body.DATE;
-    body.SHIP_TIME = body.TIME;
+    body.DOC_DATE = req.body.docDate ? new Date(req.body.docDate) : body.DATE;
+    body.SHIP_DATE = body.DOC_DATE;
 
-    body.TYPE = isPurchase ? 1 : 8;
+    if (req.body.docDate) {
+      body.DOC_TIME =
+        body.DOC_DATE.getMilliseconds() +
+        256 * body.DOC_DATE.getSeconds() +
+        65536 * body.DOC_DATE.getMinutes() +
+        16777216 * body.DOC_DATE.getHours();
+
+      body.SHIP_TIME = body.DOC_TIME;
+    } else {
+      body.DOC_TIME = body.TIME;
+      body.SHIP_TIME = body.TIME;
+    }
+
+    body.TYPE = isTransfer ? 25 : isPurchase ? 1 : 8;
+
+    if (isTransfer) {
+      body.GROUP = 3;
+    }
 
     body.NUMBER = await getFicheNr(
       body.TYPE,
@@ -213,6 +244,12 @@ export function insert() {
     body.ARP_CODE = order.CLCODE;
 
     body.AUXIL_CODE = order.SPECODE;
+
+    body.ARP_CODE_SHPM = order.SHIPACCCODE;
+    body.SHIPLOC_CODE = order.SHIPCODE;
+    body.SHIPLOC_DEF = order.SHIPDEF;
+
+    body.SALESMANCODE = order.SALESMANCODE;
 
     body.SOURCE_WH = order.SOURCEINDEX;
     body.SOURCE_COST_GRP = order.SOURCECOSTGRP;
@@ -285,22 +322,39 @@ export function insert() {
     body.UPDCURR = 1;
     body.UPDTRCURR = 1;
 
-    const notes = weighingInfo.notes;
+    body.SHIPPING_AGENT = weighingInfo.carrier;
 
-    if (order.SPECODE === "01") {
-      body.NOTES1 = notes.slice(0, 49);
-      body.NOTES2 = notes.slice(49, 99);
-      body.NOTES3 = notes.slice(99, 149);
-      body.NOTES4 = notes.slice(149, 199);
-    } else {
-      body.NOTES1 = req.body.port || "";
+    var n = 4;
+    const notes: string[] = weighingInfo.notes.split("\n");
+
+    body.NOTES1 = `${weighingInfo.firstWeight} - ${weighingInfo.secondWeight} - ${weighingInfo.netWeight}`;
+    body.NOTES2 = weighingInfo.phoneNr;
+    body.NOTES3 = `KANTAR - ${weighingInfo.planNr}`;
+
+    if (isTransfer) {
+      body.FOOTNOTE1 = body.NOTES1;
+      body.FOOTNOTE2 = body.NOTES2;
+      body.FOOTNOTE3 = body.NOTES3;
     }
+
+    notes.forEach((note: string) => {
+      if (n === 7) {
+        return;
+      }
+
+      body[`${isTransfer ? "FOOTNOTE" : "NOTES"}${n++}`] = note.slice(0, 49);
+    });
 
     var items: any = [];
 
     async.eachSeries(
       planOrders,
       (planOrder: any, cb: Function) => {
+        if (isTransfer && items.length === 0) {
+          body.DEST_WH = planOrder.warehouse;
+          body.DEST_COST_GRP = planOrder.warehouse;
+        }
+
         config.sql
           .query(
             setFirmAndPeriod(
@@ -325,62 +379,49 @@ export function insert() {
           )
           .then(async (orderLine: any) => {
             const line = orderLine.recordset[0];
-            const edtPrice = line.PRICERATE ? (line.PRICE / line.PRICERATE) : line.PRICE;
+            const edtPrice = line.PRICERATE
+              ? line.PRICE / line.PRICERATE
+              : line.PRICE;
 
             if (isPurchase) {
               line.SOURCEINDEX = planOrder.warehouse;
               line.SOURCECOSTGRP = planOrder.warehouse;
             } else {
-              const warehouseMatch = (
-                await config.sql.query(
-                  `
-                    SELECT
-                      destIndex
-                    FROM
-                      Tbl_WB_WarehouseMatches
-                    WHERE
-                      planType=${planType} AND
-                      sourceType=${
-                        planOrder.isContract ? 1 : planOrder.isMerchant ? 2 : 0
-                      } AND
-                      sourceIndex=${planOrder.sourceIndex}
-                  `
-                )
-              ).recordset;
+              line.SOURCEINDEX = planOrder.sourceIndex;
+              line.SOURCECOSTGRP = planOrder.sourceIndex;
 
-              if (warehouseMatch[0]) {
-                line.SOURCEINDEX = warehouseMatch[0].destIndex;
-                line.SOURCECOSTGRP = line.SOURCEINDEX;
+              if (isTransfer) {
+                line.DESTINDEX = planOrder.warehouse;
+                line.DESTCOSTGRP = planOrder.warehouse;
               } else {
-                line.SOURCEINDEX = planOrder.sourceIndex;
-                line.SOURCECOSTGRP = planOrder.sourceIndex;
+                config.sql.query(
+                  setFirmAndPeriod(
+                    `
+                        UPDATE
+                          LG_{FFF}_{DD}_ORFLINE
+                        SET
+                          SOURCEINDEX=${line.SOURCEINDEX},
+                          SOURCECOSTGRP=${line.SOURCEINDEX}
+                        WHERE
+                          LOGICALREF=${planOrder.order}
+                      `
+                  )
+                );
               }
-
-              config.sql.query(
-                setFirmAndPeriod(
-                  `
-                    UPDATE
-                      LG_{FFF}_{DD}_ORFLINE
-                    SET
-                      SOURCEINDEX=${line.SOURCEINDEX},
-                      SOURCECOSTGRP=${line.SOURCEINDEX}
-                    WHERE
-                      LOGICALREF=${planOrder.order}
-                  `
-                )
-              );
             }
 
             items.push({
               TYPE: 0,
               MASTER_CODE: line.ITEMCODE,
-              AUXIL_CODE: planOrder.realBundleCount.toString(),
+              ITEM_CODE: line.ITEMCODE,
               ORDER_REFERENCE: line.LOGICALREF,
               SOURCEINDEX: line.SOURCEINDEX,
               SOURCECOSTGRP: line.SOURCECOSTGRP,
+              DESTINDEX: line.DESTINDEX,
+              DESTCOSTGRP: line.DESTCOSTGRP,
               QUANTITY: planOrder.realAmount / (line.UINFO2 / line.UINFO1),
               PRICE: order.PRICERATE ? edtPrice * order.PRICERATE : line.PRICE,
-              CURR_TRANSACTION: order.TRCURR,              
+              CURR_TRANSACTION: order.TRCURR,
               TC_XRATE: order.PRICERATE,
               EDT_CURR: order.TRCURR,
               EDT_PRICE: edtPrice,
@@ -391,6 +432,9 @@ export function insert() {
               VAT_RATE: line.VAT,
               VATEXCEPT_CODE: line.VATEXCEPTCODE,
               VATEXCEPT_REASON: line.VATEXCEPTREASON,
+              DEDUCTION_PART1: line.DEDUCTIONPART1,
+              DEDUCTION_PART2: line.DEDUCTIONPART2,
+              DEDUCT_CODE: line.DEDUCTCODE,
             });
 
             cb();
@@ -398,7 +442,11 @@ export function insert() {
       },
       async () => {
         const dispatchObject =
-          body.TYPE === 1 ? "purchaseDispatches" : "salesDispatches";
+          body.TYPE === 25
+            ? "itemSlips"
+            : body.TYPE === 1
+            ? "purchaseDispatches"
+            : "salesDispatches";
 
         body.TRANSACTIONS = { items };
 
@@ -413,17 +461,6 @@ export function insert() {
               json: body,
             }
           );
-
-/*           await config.sql.query(
-            setFirmAndPeriod(
-              `
-                INSERT INTO
-                  Tbl_WB_{FFF}_{DD}_RestLog
-                  (weighing, body)
-                  VALUES (${req.params.id}, '${JSON.stringify(body)}')
-              `
-            )
-          ); */
 
           await config.sql.query(
             setFirmAndPeriod(
@@ -442,101 +479,6 @@ export function insert() {
                   `
             )
           );
-
-          try {
-            if (!isPurchase) {
-              await config.sql.query(
-                setFirmAndPeriod(
-                  `
-                  INSERT INTO
-                    LG_XT1150{DD}_{FFF}
-                    (
-                      PARLOGREF,
-                      LIMAN,
-                      TASIYICI
-                    )
-                    SELECT
-                      STF.LOGICALREF,
-                      '${req.body.port || ""}',
-                      ${
-                        isPurchase
-                          ? "Drivers.name + ' (' + Vehicles.plateNr + ')'"
-                          : "Carriers.TITLE"
-                      }
-                    FROM
-                      LG_{FFF}_{DD}_STFICHE AS STF,
-                      Tbl_WB_{FFF}_{DD}_Weighings AS Weighings
-                      LEFT OUTER JOIN
-                        Tbl_WB_VehicleEntrances AS VehicleEntrances
-                          ON VehicleEntrances.id=Weighings.vehicleEntrance                      
-                      LEFT OUTER JOIN
-                        L_SHPAGENT AS Carriers
-                          ON Carriers.LOGICALREF=VehicleEntrances.carrier    
-                      LEFT OUTER JOIN
-                        Tbl_WB_Drivers AS Drivers ON
-                          Drivers.id=VehicleEntrances.driver
-                      LEFT OUTER JOIN
-                        Tbl_WB_Vehicles AS Vehicles ON
-                          Vehicles.id=VehicleEntrances.vehicle                                           
-                    WHERE
-                      STF.FICHENO='${body.NUMBER}' AND
-                      Weighings.id=${req.params.id}
-                `
-                )
-              );
-
-              await config.sql.query(
-                setFirmAndPeriod(
-                  `
-                INSERT INTO
-                  LG_XT1110{DD}_{FFF}
-                  (
-                    PARLOGREF,
-                    A_LOG,
-                    A_BAGA,
-                    A_BAGS,
-                    A_LOT,
-                    A_CBKS,
-                    A_RNK,
-                    A_JUT,
-                    A_TAKOZ,
-                    A_FASON,
-                    A_TICARI
-                  )
-                  SELECT
-                    STL.LOGICALREF,
-                    0,
-                    PlanOrders.realBundleWeight,
-                    CEILING(PlanOrders.realBundleCount),
-                    ISNULL(XT.A_LOT, ''),
-                    ISNULL(XT.A_CBKS, 0),
-                    ISNULL(XT.A_RNK, ''),
-                    ISNULL(XT.A_JUT, ''),
-                    ISNULL(XT.A_TAKOZ, ''),
-                    ISNULL(XT.A_FASON, 0),
-                    ISNULL(XT.A_TICARI, 0)                    
-                  FROM
-                    LG_{FFF}_{DD}_STLINE AS STL,
-                    LG_{FFF}_{DD}_STFICHE AS STF,
-                    Tbl_WB_{FFF}_{DD}_Plans AS Plans,                    
-                    Tbl_WB_{FFF}_{DD}_Weighings AS Weighings, 
-                    Tbl_WB_{FFF}_{DD}_PlanOrders AS PlanOrders
-                    LEFT OUTER JOIN
-                      LG_XT1070{DD}_{FFF} AS XT
-                        ON XT.PARLOGREF=PlanOrders.[order]
-                  WHERE
-                    STL.ORDTRANSREF=PlanOrders.[order] AND
-                    STL.STFICHEREF=STF.LOGICALREF AND
-                    STF.FICHENO='${body.NUMBER}' AND 
-                    PlanOrders.[plan]=Plans.id AND
-                    Plans.id=Weighings.[plan] AND
-                    Plans.planType<>${PlanType.Purchase} AND
-                    Weighings.id=${req.params.id}          
-              `
-                )
-              );
-            }
-          } catch (error: any) {}
 
           res.json(data.body);
         } catch (error: any) {
@@ -598,7 +540,11 @@ export function remove() {
 
         await got.delete(
           `${config.erpServiceUrl}/api/v1/${
-            dispatch.TRCODE === 1 ? "purchaseDispatches" : "salesDispatches"
+            dispatch.TRCODE === 25
+              ? "itemSlips"
+              : dispatch.TRCODE === 1
+              ? "purchaseDispatches"
+              : "salesDispatches"
           }/${weighing.syncRef}`,
           {
             headers: {

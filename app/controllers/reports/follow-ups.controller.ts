@@ -2,11 +2,80 @@ import { forEach } from "lodash";
 import { Request, Response, Next } from "restify";
 
 import config from "../../config";
-import { ItemType, PlanType, RemStatus } from "../../constants";
+import { PlanType, RemStatus } from "../../constants";
 
-import { getRecords, getSQLDate, handleError, respondWithResult, setFirmAndPeriod } from "../../helpers";
+import {
+  getRecords,
+  getSQLDate,
+  handleError,
+  respondWithResult,
+  setFirmAndPeriod,
+} from "../../helpers";
 
 const baseTable = "LG_{FFF}_{DD}_ORFICHE AS ORF";
+
+const shippedAmount = `(
+  CASE
+    WHEN ORF.CYPHCODE='AT' THEN ISNULL(syncedOrders.weighingAmount, 0)
+    ELSE OLN.SHIPPEDAMOUNT
+  END
+)`;
+
+const getPlanOrder = (synced: boolean) => `
+  (
+    SELECT
+      PO2.[order],
+      SUM(
+        CASE ISNULL(PO2.realAmount, 0)
+          WHEN 0 THEN PO2.planAmount
+          ELSE PO2.realAmount
+        END
+      ) AS weighingAmount     
+    FROM
+      Tbl_WB_{FFF}_{DD}_PlanOrders AS PO1
+      JOIN Tbl_WB_{FFF}_{DD}_Plans AS PLN
+        ON PLN.id=PO1.[plan]        
+      JOIN Tbl_WB_{FFF}_{DD}_PlanOrders AS PO2
+        ON PO2.[order]=PO1.[order] AND PO2.[plan]=PO1.[plan] AND
+        (
+          PO2.marked IS NULL OR
+          PO2.marked=0
+        ) AND (
+          PO2.deleteInWeighing IS NULL OR
+          PO2.deleteInWeighing=0
+        )
+    WHERE
+      (
+        PO1.marked IS NULL OR
+        PO1.marked=0
+      ) AND (
+        PO1.deleteInWeighing IS NULL OR
+        PO1.deleteInWeighing=0
+      ) AND        
+      PO2.[order] IN (
+        SELECT
+          LOGICALREF
+        FROM
+          LG_{FFF}_{DD}_ORFLINE
+        WHERE
+          LOGICALREF=PO2.[order]
+      ) AND      
+      PLN.id IN (
+        SELECT
+          [plan]
+        FROM
+          Tbl_WB_{FFF}_{DD}_Weighings
+        WHERE
+          ${
+            synced
+              ? "syncRef IS NOT NULL AND syncRef>0"
+              : "syncRef IS NULL OR syncRef<=0"
+          }
+      )
+    GROUP BY
+      PO2.[order]
+  )
+`;
 
 const tables = `
   ${baseTable},
@@ -14,77 +83,33 @@ const tables = `
   LG_{FFF}_ITEMS AS IT,
   LG_{FFF}_{DD}_ORFLINE AS OLN
   LEFT OUTER JOIN
-    LG_XT1070{DD}_{FFF} AS XT
-      ON XT.PARLOGREF=OLN.LOGICALREF   
-  LEFT OUTER JOIN
-    (
-      SELECT
-        PO2.[order],
-        SUM(
-          CASE ISNULL(PO2.realAmount, 0)
-            WHEN 0 THEN PO2.planAmount
-            ELSE PO2.realAmount
-          END
-        ) AS weighingAmount     
-      FROM
-        Tbl_WB_{FFF}_{DD}_PlanOrders AS PO1
-        JOIN Tbl_WB_{FFF}_{DD}_Plans AS PLN
-          ON PLN.id=PO1.[plan]        
-        JOIN Tbl_WB_{FFF}_{DD}_PlanOrders AS PO2
-          ON PO2.[order]=PO1.[order] AND PO2.[plan]=PO1.[plan]
-      WHERE
-        (
-          PO1.marked IS NULL OR
-          PO1.marked=0
-        ) AND (
-          PO1.deleteInWeighing IS NULL OR
-          PO1.deleteInWeighing=0
-        ) AND        
-        PO2.[order] IN (
-          SELECT
-            LOGICALREF
-          FROM
-            LG_{FFF}_{DD}_ORFLINE
-          WHERE
-            LOGICALREF=PO2.[order]
-        ) AND      
-        PLN.id IN (
-          SELECT
-            [plan]
-          FROM
-            Tbl_WB_{FFF}_{DD}_Weighings
-          WHERE
-            syncRef IS NULL OR
-            syncRef<=0
-        )
-      GROUP BY
-        PO2.[order]
-    ) AS planOrders
-      ON planOrders.[order]=OLN.LOGICALREF   
+    ${getPlanOrder(false)} AS planOrders ON planOrders.[order]=OLN.LOGICALREF  
+  LEFT OUTER JOIN     
+    ${getPlanOrder(
+      true
+    )} AS syncedOrders ON syncedOrders.[order]=OLN.LOGICALREF 
 `;
 
 const baseFields = `
   (
-    CASE ORF.TRCODE
-      WHEN 1 THEN CAST(ORF.SPECODE AS smallint)
-      ELSE ${PlanType.Purchase}
-    END
+    CASE ORF.CYPHCODE
+      WHEN 'AT' THEN ${PlanType.Transfer}
+      ELSE
+        CASE ORF.TRCODE
+          WHEN 1 THEN ${PlanType.Domestic}
+          ELSE ${PlanType.Purchase}
+        END
+      END
   ) AS planType,
   ORF.FICHENO AS orderNr,
+  ORF.DOCODE AS docNr,
   ORF.DATE_ AS orderDate,
   OLN.LOGICALREF AS orderRef,
   OLN.CLOSED AS closed,  
   CL.CODE AS clientCode,  
   CL.DEFINITION_ AS clientName,
   IT.CODE AS itemCode,
-  IT.NAME AS itemName,
-  (
-    CASE
-      WHEN CAST(ISNULL(XT.A_FASON, 0) AS bit)=1 THEN ${ItemType.Contract}
-      WHEN CAST(ISNULL(XT.A_TICARI, 0) AS bit)=1 THEN ${ItemType.Commercial}
-      ELSE ${ItemType.OwnProduct}
-    END      
-  ) AS itemType,   
+  IT.NAME AS itemName,  
   (
     CASE
       WHEN OLN.TRRATE=0 THEN
@@ -96,32 +121,27 @@ const baseFields = `
   (OLN.AMOUNT * OLN.UINFO2/OLN.UINFO1) AS orderAmount, 
   (
     CASE
-      WHEN OLN.SHIPPEDAMOUNT > OLN.AMOUNT THEN
+      WHEN ${shippedAmount} > OLN.AMOUNT THEN
         0
       ELSE
-        (OLN.AMOUNT - OLN.SHIPPEDAMOUNT) * OLN.UINFO2/OLN.UINFO1
+        (
+          OLN.AMOUNT - ${shippedAmount}
+        ) * OLN.UINFO2/OLN.UINFO1
       END
   ) AS remAmount,  
-  (OLN.SHIPPEDAMOUNT * OLN.UINFO2/OLN.UINFO1) AS shippedAmount,  
-  ISNULL(planOrders.weighingAmount, 0) AS weighingAmount,
   (
-    CASE ISNULL(XT.A_BAGA, 0)
-      WHEN 0 THEN
-        CASE ISNULL(XT.A_BAGS, 0)
-          WHEN 0 THEN 1
-        ELSE
-          XT.A_BAGS 
-        END 
-      ELSE
-        CEILING(OLN.AMOUNT * OLN.UINFO2/OLN.UINFO1 / XT.A_BAGA)
-    END    
-  ) AS bundleCount,
+    ${shippedAmount} * OLN.UINFO2/OLN.UINFO1
+  ) AS shippedAmount,  
+  ISNULL(planOrders.weighingAmount, 0) AS weighingAmount,
   (
     CASE 
       WHEN
-        OLN.SHIPPEDAMOUNT<=0 THEN 0
+      ${shippedAmount}<=0 THEN 0
       ELSE
-        100 / ((OLN.AMOUNT * OLN.UINFO2/OLN.UINFO1) / (OLN.SHIPPEDAMOUNT * OLN.UINFO2/OLN.UINFO1))
+        100 / ((OLN.AMOUNT * OLN.UINFO2/OLN.UINFO1) / (
+          ${shippedAmount} * OLN.UINFO2/OLN.UINFO1
+        )
+      )
     END
   ) AS percentage
 `;
@@ -191,45 +211,18 @@ export function query() {
       }
 
       if (+searchInfo.planType) {
-        if (+searchInfo.planType === PlanType.Purchase) {
-          filter = `
-            ${filter} AND
-            ORF.TRCODE=2
-          `;
+        if (+searchInfo.planType === PlanType.Transfer) {
+          filter = `${filter} AND ORF.CYPHCODE='AT'`;
         } else {
-          filter =
-            +searchInfo.planType === PlanType.DomesticProduct
-              ? `
-                ${filter} AND
-                ORF.TRCODE=1 AND
-                IT.CARDTYPE=12 AND
-                ORF.SPECODE='0${PlanType.Domestic}'          
-              `
-          : `
-              ${filter} AND
-              ORF.TRCODE=1 AND
-              ORF.SPECODE='0${searchInfo.planType}'
-            `;
+          filter = `${filter} AND ORF.CYPHCODE<>'AT'`;
+
+          if (+searchInfo.planType === PlanType.Purchase) {
+            filter = `${filter} AND ORF.TRCODE=2`;
+          } else {
+            filter = `${filter} AND ORF.TRCODE=1`;
+          }
         }
       }
-
-      if (+searchInfo.itemType) {
-          filter = `
-            ${filter} AND (
-              (
-                ${+searchInfo.itemType}=${ItemType.Contract} AND
-                XT.A_FASON=1
-              ) OR (
-                ${+searchInfo.itemType}=${ItemType.Commercial} AND
-                XT.A_TICARI=1
-              ) OR (
-                ${+searchInfo.itemType}=${ItemType.OwnProduct} AND
-                XT.A_FASON=0 AND
-                XT.A_TICARI=0
-              )
-            )   
-          `;
-      }      
 
       if (+searchInfo.remStatus) {
         filter =
@@ -241,7 +234,7 @@ export function query() {
             OLN.CLOSED=0 AND
             ( 
               OLN.AMOUNT * OLN.UINFO2/OLN.UINFO1 -
-              OLN.SHIPPEDAMOUNT * OLN.UINFO2/OLN.UINFO1>0             
+              ${shippedAmount} * OLN.UINFO2/OLN.UINFO1>0             
             )
               
           `
@@ -252,7 +245,7 @@ export function query() {
               OLN.CLOSED=1 OR
               ( 
                 OLN.AMOUNT * OLN.UINFO2/OLN.UINFO1 -
-                OLN.SHIPPEDAMOUNT * OLN.UINFO2/OLN.UINFO1<=0                
+                ${shippedAmount} * OLN.UINFO2/OLN.UINFO1<=0                
               )              
             )
           `;

@@ -1,7 +1,6 @@
 import { Request, Response, Next } from "restify";
 
 import config from "../config";
-import { ItemType } from "../constants";
 
 import {
   setFirmAndPeriod,
@@ -12,18 +11,14 @@ import {
 
 const baseTable = "Tbl_WB_{FFF}_{DD}_PlanOrders AS PlanOrder";
 
-const tables = `
-  ${baseTable},  
-  Tbl_WB_{FFF}_{DD}_Plans AS [Plan],
-  L_CAPIWHOUSE AS WHS,
-  LG_{FFF}_CLCARD AS CL,
-  LG_{FFF}_ITEMS AS ITM,
-  LG_{FFF}_{DD}_ORFICHE AS ORF,
-  LG_{FFF}_{DD}_ORFLINE AS OLN
-  LEFT OUTER JOIN
-    LG_XT1070{DD}_{FFF} AS XT
-      ON XT.PARLOGREF=OLN.LOGICALREF   
-  LEFT OUTER JOIN
+const shippedAmount = `(
+  CASE
+    WHEN ORF.CYPHCODE='AT' THEN ISNULL(syncedOrders.amount, 0)
+    ELSE OLN.SHIPPEDAMOUNT
+  END
+)`;
+
+const getPlanOrder = (synced: boolean) => `
   (
     SELECT
       PO2.[order],
@@ -38,7 +33,14 @@ const tables = `
       JOIN Tbl_WB_{FFF}_{DD}_Plans AS PLN
         ON PLN.id=PO1.[plan]        
       JOIN Tbl_WB_{FFF}_{DD}_PlanOrders AS PO2
-        ON PO2.[order]=PO1.[order] AND PO2.[plan]=PO1.[plan]
+        ON PO2.[order]=PO1.[order] AND PO2.[plan]=PO1.[plan] AND
+        (
+          PO2.marked IS NULL OR
+          PO2.marked=0
+        ) AND (
+          PO2.deleteInWeighing IS NULL OR
+          PO2.deleteInWeighing=0
+        )
     WHERE
       (
         PO1.marked IS NULL OR
@@ -65,15 +67,31 @@ const tables = `
             FROM
               Tbl_WB_{FFF}_{DD}_Weighings
             WHERE
-              syncRef IS NOT NULL AND
-              syncRef>0
+              ${
+                synced
+                  ? "syncRef IS NOT NULL AND syncRef>0"
+                  : "syncRef IS NULL OR syncRef<=0"
+              }
           )
         )
       )
     GROUP BY
       PO2.[order]
-  ) AS planOrders
-    ON planOrders.[order]=OLN.LOGICALREF             
+  )
+`
+
+const tables = `
+  ${baseTable},  
+  Tbl_WB_{FFF}_{DD}_Plans AS [Plan],
+  L_CAPIWHOUSE AS WHS,
+  LG_{FFF}_CLCARD AS CL,
+  LG_{FFF}_ITEMS AS ITM,
+  LG_{FFF}_{DD}_ORFICHE AS ORF,
+  LG_{FFF}_{DD}_ORFLINE AS OLN 
+  LEFT OUTER JOIN
+    ${getPlanOrder(false)} AS planOrders ON planOrders.[order]=OLN.LOGICALREF  
+  LEFT OUTER JOIN     
+    ${getPlanOrder(true)} AS syncedOrders ON syncedOrders.[order]=OLN.LOGICALREF                
 `;
 
 const fields = `
@@ -92,29 +110,17 @@ const fields = `
           ISNULL(PlanOrder.originalAmount, 0)<>0 THEN
             PlanOrder.originalAmount
           ELSE      
-            (OLN.AMOUNT - OLN.SHIPPEDAMOUNT) * OLN.UINFO2/OLN.UINFO1
+            (OLN.AMOUNT - ${shippedAmount}) * OLN.UINFO2/OLN.UINFO1
         END
     ), 1
   ) AS orderAmount,  
   (
-    ((OLN.AMOUNT - OLN.SHIPPEDAMOUNT) * OLN.UINFO2/OLN.UINFO1) - ISNULL(planOrders.amount, 0)
+    ((OLN.AMOUNT - ${shippedAmount}) * OLN.UINFO2/OLN.UINFO1) - ISNULL(planOrders.amount, 0)
   ) AS remAmount,
   ROUND(
-    (OLN.SHIPPEDAMOUNT * OLN.UINFO2/OLN.UINFO1) +
+    (${shippedAmount} * OLN.UINFO2/OLN.UINFO1) +
     ISNULL(planOrders.amount, 0), 1
   ) AS shippedAmount, 
-  (
-    CASE ISNULL(XT.A_BAGS, 0)
-      WHEN 0 THEN 1
-      ELSE XT.A_BAGS
-    END
-  ) AS orderBundleCount,  
-  (
-    CASE ISNULL(XT.A_BAGA, 0)
-      WHEN 0 THEN 1
-      ELSE XT.A_BAGA
-    END
-  ) AS orderBundleWeight, 
   
   PlanOrder.id AS planOrderId,
   PlanOrder.createInWeighing AS createInWeighing,
@@ -129,66 +135,10 @@ const fields = `
     END
   ) realAmount,   
 
-  XT.A_LOT AS lot,
-
-  (
-    CASE
-      WHEN CAST(ISNULL(XT.A_FASON, 0) AS bit)=1 THEN ${ItemType.Contract}
-      WHEN CAST(ISNULL(XT.A_TICARI, 0) AS bit)=1 THEN ${ItemType.Commercial}
-      ELSE ${ItemType.OwnProduct}
-    END          
-  ) AS [item.type],
+  ISNULL(PlanOrder.condition, 1) AS condition,
 
   ISNULL(PlanOrder.warehouse, WHS.NR) AS [warehouse.id],
   WHS.NAME AS [warehouse.name]
-`;
-
-const fieldsForPlan = `
-  (
-    CASE WHEN
-      ISNULL([planOrder].planBundleCount, 0)=0 THEN
-        (
-          CASE ISNULL(XT.A_BAGA, 0)
-            WHEN 0 THEN 1
-            ELSE XT.A_BAGA
-          END
-        )
-      ELSE
-        [planOrder].planBundleWeight
-    END  
-  ) AS planBundleWeight,
-  (
-    CASE WHEN
-      ISNULL([planOrder].planBundleCount, 0)=0 THEN
-        [planOrder].planAmount / (
-          CASE ISNULL(XT.A_BAGA, 0)
-            WHEN 0 THEN 1
-            ELSE XT.A_BAGA
-          END
-        )
-      ELSE
-        [planOrder].planBundleCount  
-      END  
-  ) AS planBundleCount
-`;
-
-const fieldsForWeighing = `
-  PlanOrder.planBundleCount AS planBundleCount,
-  PlanOrder.planBundleWeight AS planBundleWeight,  
-  (
-    CASE ISNULL(PlanOrder.realBundleCount, 0)
-      WHEN 0 THEN PlanOrder.planBundleCount
-    ELSE
-      PlanOrder.realBundleCount
-    END
-  ) realBundleCount,
-  (
-    CASE ISNULL(PlanOrder.realBundleWeight, 0)
-      WHEN 0 THEN PlanOrder.planBundleWeight
-    ELSE
-      PlanOrder.realBundleWeight
-    END
-  ) realBundleWeight
 `;
 
 const condition = `
@@ -209,14 +159,10 @@ export function query() {
   return (req: Request, res: Response, next: Next) => {
     const forWeighing = req.query.forWeighing === "true";
 
-    const _fields = `
-      ${fields}, ${forWeighing ? fieldsForWeighing : fieldsForPlan}
-    `;
-
     getRecords(
       baseTable,
       tables,
-      _fields,
+      fields,
       { over: "PlanOrder.id", orderBy: "planOrderId", disablePaging: true },
       (req: Request) => {
         var filter = condition;
@@ -331,29 +277,21 @@ export function upsert() {
                   [plan],
                   [order],
                   planAmount,
-                  planBundleCount,                  
-                  planBundleWeight, 
-                  realAmount,
-                  realBundleCount,                  
-                  realBundleWeight,                                    
+                  realAmount,                                  
                   createInWeighing,
                   warehouse,
+                  condition,
                   marked,
                   deleteInWeighing                  
                 )
                 VALUES (
                   ${plan.id},
                   ${order.id},
-                  ${order.planAmount || 0},                  
-                  ${order.planBundleCount},    
-                  ${order.planBundleWeight},          
-                  ${order.realAmount || order.planAmount},                  
-                  ${order.realBundleCount || order.planBundleCount},    
-                  ${
-                    order.realBundleWeight || order.planBundleWeight
-                  },                                               
+                  ${order.planAmount || 0},                 
+                  ${order.realAmount || order.planAmount},                 
                   ${order.createInWeighing ? 1 : 0},
-                  ${order.warehouse.id},          
+                  ${order.warehouse.id}, 
+                  ${order.condition},         
                   0,
                   0
                 )
@@ -364,16 +302,11 @@ export function upsert() {
                   planAmount=${
                     order.planAmount || "planAmount"
                   },                  
-                  planBundleCount=${order.planBundleCount},
-                  planBundleWeight=${order.planBundleWeight},   
                   realAmount=${
                     order.realAmount || "realAmount"
-                  },                  
-                  realBundleCount=${order.realBundleCount || "realBundleCount"},
-                  realBundleWeight=${
-                    order.realBundleWeight || "realBundleWeight"
-                  },                                  
-                  warehouse=${order.warehouse.id}
+                  },                         
+                  warehouse=${order.warehouse.id},
+                  condition=${order.condition}
               WHERE
                   [plan]=${plan.id} AND
                   [order]=${order.id}                  
@@ -408,34 +341,5 @@ export function remove(markAll: boolean = false) {
       )
       .then(respondWithResult(res))
       .catch(handleError);
-  };
-}
-
-export function getOrderInfo() {
-  return async (req: Request, res: Response, next: Next) => {
-    config.sql
-      .query(
-        setFirmAndPeriod(
-          `
-          SELECT
-            TOP 1
-            ISNULL(LIMAN, '') AS port,
-            ORF.SPECODE AS speCode
-          FROM
-            Tbl_WB_{FFF}_{DD}_Plans AS [Plan],
-            Tbl_WB_{FFF}_{DD}_PlanOrders AS PlanOrder,            
-            LG_{FFF}_{DD}_ORFLINE AS ORL,
-            LG_{FFF}_{DD}_ORFICHE AS ORF         
-            LEFT OUTER JOIN LG_XT1140{DD}_{FFF} AS XT ON XT.PARLOGREF=ORF.LOGICALREF
-          WHERE
-            [Plan].id=${req.params.planId} AND
-            PlanOrder.[plan]=[Plan].id AND
-            ORL.LOGICALREF=PlanOrder.[order] AND
-            ORF.LOGICALREF=ORL.ORDFICHEREF
-        `
-        )
-      )
-      .then((result: any) => res.send(result.recordset[0]))
-      .catch(handleError(res));
   };
 }

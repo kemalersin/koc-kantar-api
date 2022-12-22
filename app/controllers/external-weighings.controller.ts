@@ -37,6 +37,7 @@ const tables = `
 const baseFields = `
     Weighing.id AS id,
     Weighing.weighingNr AS weighingNr,
+    Weighing.client AS client,      
     Weighing.item AS item,    
     Weighing.amount AS amount,    
     Weighing.firstWeight AS firstWeight,
@@ -53,6 +54,7 @@ const baseFields = `
     Carrier.CODE AS [vehicleEntrance.carrier.code],     
     Carrier.TITLE AS [vehicleEntrance.carrier.name],        
     Vehicle.plateNr AS [vehicleEntrance.vehicle.plateNr],
+    Vehicle.trailerNr AS [vehicleEntrance.vehicle.trailerNr],    
     Vehicle.capacity AS [vehicleEntrance.vehicle.capacity],     
     Driver.driverNr AS [vehicleEntrance.driver.driverNr],    
     Driver.name AS [vehicleEntrance.driver.name],  
@@ -67,6 +69,7 @@ const updateTable = "Tbl_WB_ExternalWeighings";
 const updateFields = `
     id,
     weighingNr,
+    client,    
     item,
     amount,
     firstWeight,
@@ -194,6 +197,7 @@ export function query() {
         { fields: "Carrier.TITLE", value: searchInfo.carrier },
         { fields: "Vehicle.plateNr", value: searchInfo.plateNr },
         { fields: "Driver.name,Driver.tckNr", value: searchInfo.driver },
+        { fields: "Weighing.client", value: searchInfo.client },        
         { fields: "Weighing.item", value: searchInfo.item },
       ]);
 
@@ -301,6 +305,28 @@ export function update() {
 
 export function remove() {
   return deleteRecord(updateTable, updateVehicleEntranceStatus());
+}
+
+export function clients() {
+  return (req: Request, res: Response, next: Next) => {
+    config.sql
+      .query(
+        `
+        SELECT
+          DISTINCT TOP 10 client
+        FROM
+          Tbl_WB_ExternalWeighings
+        WHERE
+          client LIKE '%${req.query.q}%'
+      `
+      )
+      .then((result: any) => {
+        res.send(map(result.recordset, (record: any) => record.client))
+      })
+      .catch((error: Error) =>
+        next(new restifyErrors.InternalServerError(error))
+      );
+  };
 }
 
 export function items() {

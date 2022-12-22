@@ -1,4 +1,8 @@
+import i18n from "i18n";
+import { get } from "lodash";
 import { Request, Response, Next } from "restify";
+
+import restifyErrors from "restify-errors";
 
 import {
   getRecords,
@@ -8,13 +12,14 @@ import {
   getSQLDate,
   buildSearchInfo,
   getWeighbridgeFilter,
+  setLog,
+  setFirmAndPeriod
 } from "../helpers";
 
 import { VehicleStatus } from "../constants";
 
 import app from "../app";
 import config from "../config";
-import { forEach } from "lodash";
 
 const baseTable = "Tbl_WB_VehicleEntrances AS VehicleEntrance";
 
@@ -64,12 +69,15 @@ const baseFields = `
     Weighbridge.id AS [weighbridge.id],     
     Weighbridge.name AS [weighbridge.name],      
     Weighbridge.connectKey AS [weighbridge.connectKey],     
-    ISNULL(Weighbridge.tolerance, 0) AS [weighbridge.tolerance],      
+    ISNULL(Weighbridge.weighingTolerance, 0) AS [weighbridge.weighingTolerance],      
+    ISNULL(Weighbridge.orderTolerance, 0) AS [weighbridge.orderTolerance],
     Carrier.LOGICALREF AS [carrier.id],      
     Carrier.CODE AS [carrier.code],       
     Carrier.TITLE AS [carrier.name],    
     VehicleEntrance.entranceDate AS entranceDate,    
     VehicleEntrance.status AS status,
+    VehicleEntrance.hasMail AS hasMail,   
+    VehicleEntrance.hold AS hold, 
     VehicleEntrance.notes AS notes,
     (
       CASE VehicleEntrance.status
@@ -97,10 +105,12 @@ const updateFields = `
     entranceDate,
     approveDate,
     status,
+    hasMail,
+    hold,
     notes,
     (
       CASE status
-        WHEN 1 THEN entranceDate
+        WHEN ${VehicleStatus.Pending} THEN entranceDate
         ELSE approveDate
       END
     ) AS lastTransactionDate    
@@ -125,15 +135,16 @@ async function emit(req: Request, next: Next, cb: Function) {
     vehicleEntrance = (
       await config.sql.query(
         `
-        SELECT                    
-          weighbridges.name AS weighbridge,
+        SELECT         
+          entrances.id AS id,           
+          weighbridges.id AS weighbridge,
           drivers.name AS driver,
           vehicles.plateNr AS vehicle,
-          carriers.name AS carrier,
+          carriers.TITLE AS carrier,
           (
             CASE STATUS
-              WHEN ${VehicleStatus.Pending} THEN entrances.entranceDate
-              ELSE entrances.approveDate
+              WHEN ${VehicleStatus.Approved} THEN entrances.entranceDate
+              ELSE ISNULL(entrances.approveDate, GETDATE())
             END
           ) AS lastTransactionDate
         FROM
@@ -165,14 +176,14 @@ async function emit(req: Request, next: Next, cb: Function) {
       await config.sql.query(
         `
           SELECT
-            name
+            id
           FROM
             Tbl_WB_Weighbridges
           WHERE
             id=${req.body.weighbridge}
         `
       )
-    ).recordset[0].name;
+    ).recordset[0].id;
 
     driver = (
       await config.sql.query(
@@ -182,7 +193,7 @@ async function emit(req: Request, next: Next, cb: Function) {
           FROM
             Tbl_WB_Drivers
           WHERE
-            id=${req.body.driver}
+            id=${get(req.body.driver, "id", req.body.driver)}
         `
       )
     ).recordset[0].name;
@@ -195,10 +206,11 @@ async function emit(req: Request, next: Next, cb: Function) {
           FROM
             Tbl_WB_Vehicles
           WHERE
-            id=${req.body.vehicle}
+            id=${get(req.body.vehicle, "id", req.body.vehicle)}
         `
       )
     ).recordset[0].plateNr;
+
     carrier = (
       await config.sql.query(
         `
@@ -207,7 +219,7 @@ async function emit(req: Request, next: Next, cb: Function) {
           FROM
             L_SHPAGENT
           WHERE
-            LOGICALREF=${req.body.carrier}
+            LOGICALREF=${get(req.body.carrier, "id", req.body.carrier)}
         `
       )
     ).recordset[0].name;
@@ -224,7 +236,9 @@ async function emit(req: Request, next: Next, cb: Function) {
       .in("admin")
       .in("planner")
       .in("weigher")
+      .in("doorman")
       .emit("vehicleEntrance", {
+        id: get(vehicleEntrance, "id"),
         user: req.user.username,
         status,
         lastTransactionDate,
@@ -251,7 +265,7 @@ export function query() {
 
       if (req.query.notUsed === "true") {
         filter = `
-          ${filter} AND VehicleEntrance.[status]<>3
+          ${filter} AND (VehicleEntrance.Hold=1 OR VehicleEntrance.[status]<>${VehicleStatus.Used})
         `;
       }
 
@@ -306,20 +320,27 @@ export function query() {
         }
 
         if (+searchInfo.vehicleStatus) {
-          if (+searchInfo.vehicleStatus === 101) {
+          if (
+            +searchInfo.vehicleStatus === VehicleStatus.Used ||
+            +searchInfo.vehicleStatus === 101
+          ) {
             filter = `
               (
                 ${filter}
               ) AND
-                VehicleEntrance.id IN ( 
+                VehicleEntrance.[status]=${VehicleStatus.Used} AND
+                VehicleEntrance.id ${
+                  +searchInfo.vehicleStatus === VehicleStatus.Used ? "NOT" : ""
+                } IN ( 
                   SELECT
                     vehicleEntrance
                   FROM
                     Tbl_WB_{FFF}_{DD}_Weighings
                   WHERE
-                    vehicleEntrance=VehicleEntrance.id AND
-                    secondWeight IS NULL OR
-                    secondWeight=0
+                    vehicleEntrance=VehicleEntrance.id AND (
+                      secondWeight IS NULL OR
+                      secondWeight=0
+                    )
                 )
             `;
           } else {
@@ -346,6 +367,7 @@ export function query() {
             ? `
                   AND (
                     (
+                      VehicleEntrance.[status]=${VehicleStatus.Pending} AND
                       CAST(VehicleEntrance.entranceDate AS date) BETWEEN '${getSQLDate(
                         searchInfo.beginDate
                       )}' AND '${getSQLDate(searchInfo.endDate)}'
@@ -358,9 +380,12 @@ export function query() {
                 `
             : `
                   AND  (
-                    CAST(VehicleEntrance.entranceDate AS date)='${getSQLDate(
-                      searchInfo.beginDate
-                    )}' OR
+                    (
+                      VehicleEntrance.[status]=${VehicleStatus.Pending} AND
+                      CAST(VehicleEntrance.entranceDate AS date)='${getSQLDate(
+                        searchInfo.beginDate
+                      )}'
+                    ) OR
                     CAST(VehicleEntrance.approveDate AS date)='${getSQLDate(
                       searchInfo.beginDate
                     )}'
@@ -387,6 +412,41 @@ export function detail() {
   );
 }
 
+export function check() {
+  return async (req: Request, res: Response, next: Next) => {
+    const data = await config.sql.query(
+      setFirmAndPeriod(`
+        SELECT
+          1
+        FROM
+          Tbl_WB_VehicleEntrances AS VehicleEntrance
+        WHERE
+          vehicle=${req.body.vehicle.id} AND (
+            hold=1 OR
+            status<>${VehicleStatus.Used} OR
+            id IN ( 
+              SELECT
+                vehicleEntrance
+              FROM
+                Tbl_WB_{FFF}_{DD}_Weighings
+              WHERE
+                vehicleEntrance=VehicleEntrance.id AND (
+                  secondWeight IS NULL OR
+                  secondWeight=0
+                )
+            )
+          )
+      `)
+    );
+
+    if (!!data.rowsAffected[0]) {
+      next(new restifyErrors.BadRequestError(i18n.__("valueExists", "Araç girişi")));
+    }
+
+    next();
+  };
+}
+
 export function init() {
   return (req: Request, res: Response, next: Next) => {
     if (req.params.id && req.body.status == VehicleStatus.Approved) {
@@ -394,6 +454,27 @@ export function init() {
     }
 
     next();
+  };
+}
+
+export function call() {
+  return (req: Request, res: Response, next: Next) => {
+    const vehicleEntrance: any = req.body;
+
+    app.io.sockets.in("doorman").emit("vehicleEntrance", {
+      id: vehicleEntrance.id,
+      user: req.user.username,
+      status: 101,
+      lastTransactionDate: new Date(),
+      weighbridge: vehicleEntrance.weighbridge.id,
+      driver: vehicleEntrance.driver.name,
+      vehicle: vehicleEntrance.vehicle.plateNr,
+      carrier: vehicleEntrance.carrier.name,
+    });
+
+    setLog("Tbl_WB_VehicleEntrances", vehicleEntrance.id, req, 101);
+
+    res.send();
   };
 }
 

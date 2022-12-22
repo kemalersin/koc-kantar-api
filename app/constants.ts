@@ -48,6 +48,7 @@ export enum PlanType {
   Export = 3,
   UsdInvoice = 4,
   Purchase = 101,
+  Transfer = 102
 }
 
 export enum LogOperationType {
@@ -55,4 +56,5 @@ export enum LogOperationType {
   Update = 2,
   Delete = 3,
   Split = 4,
+  Call = 101
 }
