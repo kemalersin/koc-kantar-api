@@ -233,6 +233,7 @@ export function query() {
             ) AND
             OLN.CLOSED=0 AND
             ( 
+              ORF.CYPHCODE='AT' OR
               OLN.AMOUNT * OLN.UINFO2/OLN.UINFO1 -
               ${shippedAmount} * OLN.UINFO2/OLN.UINFO1>0             
             )
@@ -244,6 +245,7 @@ export function query() {
             ) AND (
               OLN.CLOSED=1 OR
               ( 
+                ORF.CYPHCODE<>'AT' AND
                 OLN.AMOUNT * OLN.UINFO2/OLN.UINFO1 -
                 ${shippedAmount} * OLN.UINFO2/OLN.UINFO1<=0                
               )              

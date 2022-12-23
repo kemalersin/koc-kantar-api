@@ -265,7 +265,7 @@ export function query() {
 
       if (req.query.notUsed === "true") {
         filter = `
-          ${filter} AND (VehicleEntrance.Hold=1 OR VehicleEntrance.[status]<>${VehicleStatus.Used})
+          ${filter} AND (VehicleEntrance.hold=1 OR VehicleEntrance.[status]<>${VehicleStatus.Used})
         `;
       }
 
