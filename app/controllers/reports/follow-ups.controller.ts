@@ -290,6 +290,7 @@ export function close() {
     config.sql
       .query(
         setFirmAndPeriod(
+          req,
           `
             UPDATE
               LG_{FFF}_{DD}_ORFLINE

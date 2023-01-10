@@ -50,7 +50,7 @@ export function query() {
     sort,
     (req: Request) => {
       const tableNameWithoutFirmInfo = `Tbl_WB_${upperFirst(req.params.tableName)}`
-      const tableNameWithFirmInfo = setFirmAndPeriod(`Tbl_WB_{FFF}_{DD}_${upperFirst(req.params.tableName)}`);
+      const tableNameWithFirmInfo = setFirmAndPeriod(req, `Tbl_WB_{FFF}_{DD}_${upperFirst(req.params.tableName)}`);
 
       return `
         ${condition} AND

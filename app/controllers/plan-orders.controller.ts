@@ -195,6 +195,7 @@ export function clean() {
     const query =
       req.query.clear === "true"
         ? setFirmAndPeriod(
+          req,
             `
               DELETE FROM
                 Tbl_WB_{FFF}_{DD}_PlanOrders
@@ -207,6 +208,7 @@ export function clean() {
             `
           )
         : setFirmAndPeriod(
+            req,
             `
               BEGIN
                 UPDATE
@@ -253,6 +255,7 @@ export function upsert() {
     config.sql
       .query(
         setFirmAndPeriod(
+          req,
           `
             IF (
               SELECT
@@ -325,9 +328,10 @@ export function remove(markAll: boolean = false) {
     config.sql
       .query(
         setFirmAndPeriod(
+          req,
           `
             UPDATE
-              Tbl_WB_${config.erpFirmNr}_${config.erpPeriodNr}_PlanOrders
+              Tbl_WB_{FFF}_{DD}_PlanOrders
             SET
               marked=${fromWeighing ? 0 : 1},
               deleteInWeighing=${fromWeighing ? 1 : 0}

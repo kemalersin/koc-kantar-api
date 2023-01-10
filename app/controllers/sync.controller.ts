@@ -10,9 +10,10 @@ import { setLog, setFirmAndPeriod } from "../helpers";
 
 const got = require("got");
 
-function setSyncRef(id: number, undo: boolean = false) {
+function setSyncRef(req: Request, id: number, undo: boolean = false) {
   config.sql.query(
     setFirmAndPeriod(
+      req,
       `
           UPDATE
               Tbl_WB_{FFF}_{DD}_Weighings
@@ -28,10 +29,10 @@ function setSyncRef(id: number, undo: boolean = false) {
 
 export function init(undo: boolean = false) {
   return (req: Request, res: Response, next: Next) => {
-    setSyncRef(req.params.id, undo);
+    setSyncRef(req, req.params.id, undo);
 
     setLog(
-      setFirmAndPeriod("Tbl_WB_{FFF}_{DD}_Weighings"),
+      setFirmAndPeriod(req, "Tbl_WB_{FFF}_{DD}_Weighings"),
       req.params.id,
       req,
       LogOperationType.Update,
@@ -47,6 +48,7 @@ export function insert() {
     const order: any = (
       await config.sql.query(
         setFirmAndPeriod(
+          req,
           `
                 SELECT                    
                     ORF.*,
@@ -100,6 +102,7 @@ export function insert() {
     const weighingInfo: any = (
       await config.sql.query(
         setFirmAndPeriod(
+          req,
           `
                   SELECT
                     Drivers.name AS driverName,
@@ -135,17 +138,18 @@ export function insert() {
       )
     ).recordset[0];
 
-    const getFicheNr = async (trCode: string, prefix: string) => {
+    const getFicheNr = async (prefix: string) => {
       const fiche = (
         await config.sql.query(
           setFirmAndPeriod(
+            req,
             `
                 SELECT
                     TOP 1 CAST(REPLACE(FICHENO, '${prefix}', '') AS int) + 1 AS NR
                 FROM
                     LG_{FFF}_{DD}_STFICHE
                 WHERE
-                    FICHENO LIKE '${prefix}[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]'
+                    TRCODE In (1, 8, 25) AND FICHENO LIKE '${prefix}[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]'
                 ORDER BY
                     FICHENO DESC
             `
@@ -161,6 +165,7 @@ export function insert() {
     const planOrders = (
       await config.sql.query(
         setFirmAndPeriod(
+          req,
           `
             SELECT
               PlanOrders.*,              
@@ -237,7 +242,6 @@ export function insert() {
     }
 
     body.NUMBER = await getFicheNr(
-      body.TYPE,
       isPurchase ? "" : weighingInfo.dispatchPrefix
     );
 
@@ -358,6 +362,7 @@ export function insert() {
         config.sql
           .query(
             setFirmAndPeriod(
+              req,
               `
             SELECT
               OLN.*,
@@ -396,6 +401,7 @@ export function insert() {
               } else {
                 config.sql.query(
                   setFirmAndPeriod(
+                    req,
                     `
                         UPDATE
                           LG_{FFF}_{DD}_ORFLINE
@@ -464,6 +470,7 @@ export function insert() {
 
           await config.sql.query(
             setFirmAndPeriod(
+              req,
               `
                       UPDATE
                           Tbl_WB_{FFF}_{DD}_Weighings
@@ -482,7 +489,7 @@ export function insert() {
 
           res.json(data.body);
         } catch (error: any) {
-          setSyncRef(req.params.id, true);
+          setSyncRef(req, req.params.id, true);
 
           res.status(400);
           res.send(error.response.body);
@@ -497,6 +504,7 @@ export function remove() {
     const weighing = (
       await config.sql.query(
         setFirmAndPeriod(
+          req,
           `
                     SELECT
                         syncRef
@@ -516,6 +524,7 @@ export function remove() {
     const dispatch = (
       await config.sql.query(
         setFirmAndPeriod(
+          req,
           `
                       SELECT
                           TRCODE,

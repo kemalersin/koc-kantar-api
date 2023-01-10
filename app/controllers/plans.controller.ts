@@ -139,12 +139,13 @@ const sort = {
   order: "desc",
 };
 
-async function createPlanNr() {
+async function createPlanNr(req: Request) {
   const prefix = moment().format("YYMDDHH");
 
   const plan = (
     await config.sql.query(
       setFirmAndPeriod(
+        req,
         `
           SELECT
             TOP 1 CAST(REPLACE(planNr, '${prefix}', '') AS int) + 1 AS NR
@@ -178,7 +179,7 @@ export function updatePlanAndVehicleEntranceStatus(
       const planCondition =
         tableName === "Plans"
           ? "1=1"
-          : setFirmAndPeriod(`
+          : setFirmAndPeriod(req, `
               id<>(
                 SELECT
                   ISNULL(vehicleEntrance, 0)  
@@ -198,6 +199,7 @@ export function updatePlanAndVehicleEntranceStatus(
 
       await config.sql.query(
         setFirmAndPeriod(
+          req,
           `
             UPDATE
               Tbl_WB_VehicleEntrances
@@ -245,6 +247,7 @@ export function updatePlanAndVehicleEntranceStatus(
 
           await config.sql.query(
             setFirmAndPeriod(
+              req,
               `
                 BEGIN
                   UPDATE
@@ -292,6 +295,7 @@ export function updatePlanAndVehicleEntranceStatus(
         } else {
           await config.sql.query(
             setFirmAndPeriod(
+              req,
               `
                 BEGIN
                   UPDATE
@@ -326,6 +330,7 @@ export function updatePlanAndVehicleEntranceStatus(
 
           config.sql.query(
             setFirmAndPeriod(
+              req,
               `
                 UPDATE
                   Tbl_WB_{FFF}_{DD}_Plans
@@ -352,6 +357,7 @@ export function updatePlanAndVehicleEntranceStatus(
         if (plan) {
           await config.sql.query(
             setFirmAndPeriod(
+              req,
               `
                 BEGIN                
                   UPDATE
@@ -386,7 +392,19 @@ export function updatePlanAndVehicleEntranceStatus(
             Tbl_WB_VehicleEntrances
           SET
             status=${VehicleStatus.Used},
-            approveDate=GETDATE()
+            approveDate=GETDATE(),
+            leaveDate=(
+              CASE
+                WHEN ${req.body.secondWeight}=0 THEN NULL
+                ELSE
+                  CASE
+                    WHEN ISNULL(hold, 0)=1 THEN NULL                    
+                    WHEN DATEDIFF(n, leaveDate, GETDATE())>60 THEN leaveDate
+                    ELSE
+                      GETDATE()
+                    END
+                END
+            )
           WHERE
             id=${vehicleEntrance}      
         `
@@ -412,7 +430,7 @@ export function beforeUpsert() {
       : PlanStatus.Pending;
 
     req.body.planDate = new Date();
-    req.body.planNr = await createPlanNr();
+    req.body.planNr = await createPlanNr(req);
 
     if (req.body.createInWeighing) {
       req.body.approveDate = new Date();
@@ -679,6 +697,7 @@ export function fixSplit() {
 
     await config.sql.query(
       setFirmAndPeriod(
+        req,
         `
           UPDATE
             Tbl_WB_{FFF}_{DD}_Plans
@@ -700,6 +719,7 @@ export function fixSplit() {
 
     await config.sql.query(
       setFirmAndPeriod(
+        req,
         `
           UPDATE
             Tbl_WB_{FFF}_{DD}_Plans
@@ -734,6 +754,7 @@ export function split() {
       config.sql
         .query(
           setFirmAndPeriod(
+            req,
             `
               SELECT
                 *
@@ -755,6 +776,7 @@ export function split() {
             if (splitted) {
               await config.sql.query(
                 setFirmAndPeriod(
+                  req,
                   `
                     UPDATE
                       Tbl_WB_{FFF}_{DD}_Plans
@@ -767,7 +789,7 @@ export function split() {
               );
 
               setLog(
-                setFirmAndPeriod(updateTable),
+                setFirmAndPeriod(req, updateTable),
                 req.params.id,
                 req,
                 LogOperationType.Split
@@ -775,6 +797,7 @@ export function split() {
 
               config.sql.query(
                 setFirmAndPeriod(
+                  req,
                   `
                     UPDATE
                       Tbl_WB_{FFF}_{DD}_PlanOrders
@@ -807,10 +830,11 @@ export function split() {
             return;
           }
 
-          const planNr = await createPlanNr();
+          const planNr = await createPlanNr(req);
 
           await config.sql.query(
             setFirmAndPeriod(
+              req,
               `
                 INSERT INTO
                   Tbl_WB_{FFF}_{DD}_Plans
@@ -842,6 +866,7 @@ export function split() {
           config.sql
             .query(
               setFirmAndPeriod(
+                req,
                 `
                   SELECT
                     id
@@ -854,7 +879,7 @@ export function split() {
             )
             .then((result) =>
               setLog(
-                setFirmAndPeriod(updateTable),
+                setFirmAndPeriod(req, updateTable),
                 result.recordset[0].id,
                 req,
                 LogOperationType.Create
@@ -863,6 +888,7 @@ export function split() {
 
           await config.sql.query(
             setFirmAndPeriod(
+              req,
               `
                 INSERT INTO
                   Tbl_WB_{FFF}_{DD}_PlanOrders
@@ -896,6 +922,7 @@ export function split() {
 
           await config.sql.query(
             setFirmAndPeriod(
+              req,
               `
                 UPDATE
                   Tbl_WB_{FFF}_{DD}_PlanOrders
@@ -918,6 +945,7 @@ export function split() {
 
     await config.sql.query(
       setFirmAndPeriod(
+        req,
         `
           UPDATE
             Tbl_WB_{FFF}_{DD}_PlanOrders

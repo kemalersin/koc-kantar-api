@@ -1,4 +1,4 @@
-import { forEach, set } from "lodash";
+import { set } from "lodash";
 import { Request, Response, Next } from "restify";
 
 import { updatePlanAndVehicleEntranceStatus } from "./plans.controller";
@@ -105,7 +105,8 @@ const baseFields = `
     Driver.tckNr AS [vehicleEntrance.driver.tckNr],   
     VehicleEntrance.id AS [vehicleEntrance.id],
     VehicleEntrance.entranceDate AS [vehicleEntrance.entranceDate],    
-    VehicleEntrance.status AS [vehicleEntrance.status]
+    VehicleEntrance.status AS [vehicleEntrance.status],
+    VehicleEntrance.leaveDate AS [vehicleEntrance.leaveDate]
 `;
 
 const updateTable = "Tbl_WB_{FFF}_{DD}_Weighings";
@@ -325,11 +326,12 @@ export function query() {
           ? `
                   AND (
                     (
+                      Weighing.secondWeightDate IS NULL AND
                       CAST(Weighing.firstWeightDate AS date) BETWEEN '${getSQLDate(
                         searchInfo.beginDate
                       )}' AND '${getSQLDate(searchInfo.endDate)}'
                     ) OR (
-                      CAST(Weighing.secondWeightDate AS date) BETWEEN '${getSQLDate(
+                      CAST(VehicleEntrance.leaveDate AS date) BETWEEN '${getSQLDate(
                         searchInfo.beginDate
                       )}' AND '${getSQLDate(searchInfo.endDate)}'
                     )
@@ -337,10 +339,13 @@ export function query() {
                 `
           : `
                   AND  (
-                    CAST(Weighing.firstWeightDate AS date)='${getSQLDate(
-                      searchInfo.beginDate
-                    )}' OR
-                    CAST(Weighing.secondWeightDate AS date)='${getSQLDate(
+                    (
+                      Weighing.secondWeightDate IS NULL AND
+                      CAST(Weighing.firstWeightDate AS date)='${getSQLDate(
+                        searchInfo.beginDate
+                      )}'
+                    ) OR
+                    CAST(VehicleEntrance.leaveDate AS date)='${getSQLDate(
                       searchInfo.beginDate
                     )}'
                   )

@@ -197,6 +197,7 @@ export function getCount() {
     config.sql
       .query(
         setFirmAndPeriod(
+          req,
           `
             SELECT
               COUNT(id) AS count
@@ -224,6 +225,7 @@ export function update() {
     config.sql
       .query(
         setFirmAndPeriod(
+          req,
           `
             IF (
               SELECT
@@ -255,7 +257,7 @@ export function update() {
       )
       .then((res) => {
         setLog(
-          setFirmAndPeriod("Tbl_WB_{FFF}_{DD}_WeighingFixes"),
+          setFirmAndPeriod(req, "Tbl_WB_{FFF}_{DD}_WeighingFixes"),
           req.params.id,
           req,
           LogOperationType.Update
@@ -282,6 +284,7 @@ export function fix() {
     config.sql
       .query(
         setFirmAndPeriod(
+          req,
           ` 
             UPDATE
               LG_{FFF}_{DD}_STLINE

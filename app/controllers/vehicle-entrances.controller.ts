@@ -84,7 +84,8 @@ const baseFields = `
         WHEN 1 THEN VehicleEntrance.entranceDate
         ELSE VehicleEntrance.approveDate
       END
-    ) AS lastTransactionDate
+    ) AS lastTransactionDate,
+    VehicleEntrance.leaveDate AS leaveDate
 `;
 
 const condition = `
@@ -117,7 +118,7 @@ const updateFields = `
   `;
 
 const sort = {
-  over: "VehicleEntrance.approveDate",
+  over: "VehicleEntrance.approveDate DESC",
   orderBy: "lastTransactionDate",
 };
 
@@ -329,19 +330,9 @@ export function query() {
                 ${filter}
               ) AND
                 VehicleEntrance.[status]=${VehicleStatus.Used} AND
-                VehicleEntrance.id ${
+                VehicleEntrance.leaveDate IS ${
                   +searchInfo.vehicleStatus === VehicleStatus.Used ? "NOT" : ""
-                } IN ( 
-                  SELECT
-                    vehicleEntrance
-                  FROM
-                    Tbl_WB_{FFF}_{DD}_Weighings
-                  WHERE
-                    vehicleEntrance=VehicleEntrance.id AND (
-                      secondWeight IS NULL OR
-                      secondWeight=0
-                    )
-                )
+                } NULL
             `;
           } else {
             filter = `
@@ -367,12 +358,11 @@ export function query() {
             ? `
                   AND (
                     (
-                      VehicleEntrance.[status]=${VehicleStatus.Pending} AND
                       CAST(VehicleEntrance.entranceDate AS date) BETWEEN '${getSQLDate(
                         searchInfo.beginDate
                       )}' AND '${getSQLDate(searchInfo.endDate)}'
                     ) OR (
-                      CAST(VehicleEntrance.approveDate AS date) BETWEEN '${getSQLDate(
+                      CAST(VehicleEntrance.leaveDate AS date) BETWEEN '${getSQLDate(
                         searchInfo.beginDate
                       )}' AND '${getSQLDate(searchInfo.endDate)}'
                     )
@@ -381,12 +371,11 @@ export function query() {
             : `
                   AND  (
                     (
-                      VehicleEntrance.[status]=${VehicleStatus.Pending} AND
                       CAST(VehicleEntrance.entranceDate AS date)='${getSQLDate(
                         searchInfo.beginDate
                       )}'
                     ) OR
-                    CAST(VehicleEntrance.approveDate AS date)='${getSQLDate(
+                    CAST(VehicleEntrance.leaveDate AS date)='${getSQLDate(
                       searchInfo.beginDate
                     )}'
                   )
@@ -415,13 +404,15 @@ export function detail() {
 export function check() {
   return async (req: Request, res: Response, next: Next) => {
     const data = await config.sql.query(
-      setFirmAndPeriod(`
+      setFirmAndPeriod(req, `
         SELECT
           1
         FROM
           Tbl_WB_VehicleEntrances AS VehicleEntrance
         WHERE
-          vehicle=${req.body.vehicle.id} AND (
+          vehicle=${req.body.vehicle.id} AND
+          leaveDate IS NULL AND
+          (
             hold=1 OR
             status<>${VehicleStatus.Used} OR
             id IN ( 

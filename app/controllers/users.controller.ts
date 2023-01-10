@@ -1,13 +1,14 @@
 import i18n from "i18n";
 import crypto from "crypto";
 import jwt from "jsonwebtoken";
-import { lowerFirst, upperFirst, pick, merge, set } from "lodash";
+import { lowerFirst, upperFirst, pick, merge, set, map } from "lodash";
 
 import { Request, Response, Next } from "restify";
 
 import restifyErrors from "restify-errors";
 
 import User from "../models/user.model";
+import SyncInfo from "../models/sync-info.model";
 
 import config from "../config";
 
@@ -20,7 +21,8 @@ import {
 } from "../helpers";
 
 const baseTable = "Tbl_WB_Users";
-const baseFields = "id,username,email,name,role,inactive,canSeePrices,weighbridges";
+const baseFields =
+  "id,username,email,name,role,inactive,canSeePrices,weighbridges";
 
 function authenticate(user: User, password: string, callback: Function) {
   if (!callback) {
@@ -113,7 +115,7 @@ function preSave(req: Request, next: Next, cb: Function) {
 
 export function auth() {
   return async (req: Request, res: Response, next: Next) => {
-    const { username, password } = req.body;
+    const { username, password, year } = req.body;
 
     if (!(username && password)) {
       return next(
@@ -123,11 +125,39 @@ export function auth() {
       );
     }
 
-    const user: User = (
+    const syncInfo: SyncInfo = (
       await config.sql.query(
         `
           SELECT
             *
+          FROM
+            Tbl_WB_SyncInfo
+          WHERE
+            year=${year}
+        `
+      )
+    ).recordset[0];
+
+    if (!syncInfo) {
+      return next(
+        new restifyErrors.UnauthorizedError(
+          i18n.__("notFound", upperFirst(i18n.__("year")))
+        )
+      );
+    }
+
+    const user: User = (
+      await config.sql.query(
+        `
+          SELECT
+            *,
+            ${syncInfo.year} AS year,
+            '${
+              ("000" + syncInfo.firmNr).slice(-3) || config.erpFirmNr
+            }' AS firmNr,
+            '${
+              ("00" + syncInfo.periodNr).slice(-2) || config.erpPeriodNr
+            }' AS periodNr
           FROM
             Tbl_WB_Users
           WHERE
@@ -167,13 +197,44 @@ export function auth() {
       const { iat, exp } = <any>jwt.decode(token);
 
       res.send(
-        merge(pick(user, "id", "name", "username", "role", "canSeePrices", "weighbridges"), {
-          iat,
-          exp,
-          token,
-        })
+        merge(
+          pick(
+            user,
+            "id",
+            "name",
+            "username",
+            "role",
+            "year",
+            "canSeePrices",
+            "weighbridges"
+          ),
+          {
+            iat,
+            exp,
+            token,
+          }
+        )
       );
     });
+  };
+}
+
+export function years() {
+  return (req: Request, res: Response, next: Next) => {
+    config.sql
+      .query(
+        `
+        SELECT
+          year
+        FROM
+          Tbl_WB_SyncInfo
+        ORDER BY
+          year
+      `
+      )
+      .then((result: any) =>
+        res.send(map(result.recordsets[0], (record: any) => record.year))
+      );
   };
 }
 

@@ -61,7 +61,8 @@ const baseFields = `
     Driver.tckNr AS [vehicleEntrance.driver.tckNr],   
     VehicleEntrance.id AS [vehicleEntrance.id],
     VehicleEntrance.entranceDate AS [vehicleEntrance.entranceDate],    
-    VehicleEntrance.status AS [vehicleEntrance.status]
+    VehicleEntrance.status AS [vehicleEntrance.status],
+    VehicleEntrance.leaveDate AS [vehicleEntrance.leaveDate]
 `;
 
 const updateTable = "Tbl_WB_ExternalWeighings";
@@ -90,12 +91,13 @@ const sort = {
   order: "desc",
 };
 
-async function createWeighingNr() {
+async function createWeighingNr(req: Request) {
   const prefix = moment().format("YYMDDHH");
 
   const weighing = (
     await config.sql.query(
       setFirmAndPeriod(
+        req, 
         `
           SELECT
             TOP 1 CAST(REPLACE(weighingNr, '${prefix}', '') AS int) + 1 AS NR
@@ -121,6 +123,7 @@ function updateVehicleEntranceStatus() {
     if (id) {
       await config.sql.query(
         setFirmAndPeriod(
+          req,
           `
           UPDATE
             Tbl_WB_VehicleEntrances
@@ -147,7 +150,19 @@ function updateVehicleEntranceStatus() {
           Tbl_WB_VehicleEntrances
         SET
           [status]=${VehicleStatus.Used},
-          approveDate=GETDATE()
+          approveDate=GETDATE(),
+          leaveDate=(
+            CASE
+              WHEN ${req.body.secondWeight}=0 THEN NULL
+              ELSE
+                CASE
+                  WHEN ISNULL(hold, 0)=1 THEN NULL                    
+                  WHEN DATEDIFF(n, leaveDate, GETDATE())>60 THEN leaveDate
+                  ELSE
+                    GETDATE()
+                  END
+              END
+          )
         WHERE
           id=${vehicleEntrance}      
       `
@@ -170,7 +185,7 @@ export function beforeUpsert() {
     }
 
     req.body.firstWeightDate = new Date();
-    req.body.weighingNr = await createWeighingNr();
+    req.body.weighingNr = await createWeighingNr(req);
 
     next();
   };
@@ -250,11 +265,12 @@ export function query() {
           ? `
                   AND (
                     (
+                      Weighing.secondWeightDate IS NULL AND
                       CAST(Weighing.firstWeightDate AS date) BETWEEN '${getSQLDate(
                         searchInfo.beginDate
                       )}' AND '${getSQLDate(searchInfo.endDate)}'
                     ) OR (
-                      CAST(Weighing.secondWeightDate AS date) BETWEEN '${getSQLDate(
+                      CAST(VehicleEntrance.leaveDate AS date) BETWEEN '${getSQLDate(
                         searchInfo.beginDate
                       )}' AND '${getSQLDate(searchInfo.endDate)}'
                     )
@@ -262,10 +278,13 @@ export function query() {
                 `
           : `
                   AND  (
-                    CAST(Weighing.firstWeightDate AS date)='${getSQLDate(
-                      searchInfo.beginDate
-                    )}' OR
-                    CAST(Weighing.secondWeightDate AS date)='${getSQLDate(
+                    (
+                      Weighing.secondWeightDate IS NULL AND
+                      CAST(Weighing.firstWeightDate AS date)='${getSQLDate(
+                        searchInfo.beginDate
+                      )}'
+                    ) OR
+                    CAST(VehicleEntrance.leaveDate AS date)='${getSQLDate(
                       searchInfo.beginDate
                     )}'
                   )

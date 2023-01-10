@@ -34,7 +34,7 @@ export default {
     server: process.env.ERP_DB_SERVER || "",
     database: process.env.ERP_DB_DATABASE || "",
     options: {
-      trustServerCertificate: true,
+      trustServerCertificate: true
     }
   },
   
@@ -45,7 +45,11 @@ export default {
       {
         url: "/auth",
         methods: ["POST"],
-      },     
+      },   
+      {
+        url: "/users/years",
+        methods: ["GET"],
+      },         
       {
         url: "/weighbridges/set-weight",
         methods: ["POST"],

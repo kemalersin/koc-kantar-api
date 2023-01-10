@@ -38,12 +38,15 @@ export function deepen(obj: any) {
   return result;
 }
 
-export function setFirmAndPeriod(query: string) {
-  return query
-    ? query
-        .replace(/{FFF}/g, config.erpFirmNr)
-        .replace(/{DD}/g, config.erpPeriodNr)
-    : "";
+export function setFirmAndPeriod(req: Request, query: string) {
+  if (!query) {
+    return "";
+  }
+
+  query = query.replace(/{FFF}/g, get(req, "user.firmNr") || config.erpFirmNr);
+  query = query.replace(/{DD}/g, get(req, "user.periodNr") || config.erpPeriodNr);
+
+  return query;
 }
 
 export function validationError(res: Response, statusCode?: number) {
@@ -116,7 +119,7 @@ export async function setLog(
   }
 
   const user = get(req, "user.id");
-  const weighingsTableName = setFirmAndPeriod("Tbl_WB_{FFF}_{DD}_Weighings");
+  const weighingsTableName = setFirmAndPeriod(req, "Tbl_WB_{FFF}_{DD}_Weighings");
 
   if (tableName === weighingsTableName && !notes) {
     const weighing = (
@@ -300,26 +303,24 @@ export function checkErpDatabase() {
 }
 
 export function getRecords(
-  baseTable: string,
-  tables: string,
-  fields: string,
-  baseSort: any,
-  filter: Function,
+  _baseTable: string,
+  _tables: string,
+  _fields: string,
+  _baseSort: any,
+  _filter: Function,
   single?: boolean,
   createLog?: boolean
 ) {
   return async (req: Request, res: Response, next: Next) => {
-    const sort = req.query.sort || baseSort.orderBy;
-    const order = req.query.order || baseSort.order || "asc";
+    const sort = req.query.sort || _baseSort.orderBy;
+    const order = req.query.order || _baseSort.order || "asc";
     const p = +(req.query.p || 0);
 
-    const filterStr = setFirmAndPeriod(filter(req));
+    const filterStr = setFirmAndPeriod(req, _filter(req));
 
     var pageSize = +(req.query.pageSize || 50);
-
-    baseTable = setFirmAndPeriod(baseTable);
-
-    tables = !tables ? baseTable : setFirmAndPeriod(tables);
+    var baseTable = setFirmAndPeriod(req, _baseTable);
+    var tables = !_tables ? baseTable : setFirmAndPeriod(req, _tables);
 
     const totalCount = (
       await config.sql.query(`
@@ -332,7 +333,7 @@ export function getRecords(
         `)
     ).recordset[0].count;
 
-    if (baseSort.disablePaging) {
+    if (_baseSort.disablePaging) {
       pageSize = totalCount;
     }
 
@@ -341,8 +342,8 @@ export function getRecords(
           *
         FROM (
           SELECT
-            ${fields},           
-            ROW_NUMBER() OVER(ORDER BY ${baseSort.over}) AS rowNr
+            ${_fields},           
+            ROW_NUMBER() OVER(ORDER BY ${_baseSort.over}) AS rowNr
           FROM
             ${tables}          
           WHERE
@@ -410,7 +411,7 @@ export function createRecord(
 
       const uniqueValue = uniqueField ? req.body[uniqueField] : null;
 
-      table = setFirmAndPeriod(table);
+      table = setFirmAndPeriod(req, table);
 
       config.sql
         .query(`INSERT INTO ${table} (${fieldList}) VALUES(${valueList})`)
@@ -453,7 +454,7 @@ export function updateRecord(
           }'`
       ).join(",");
 
-      table = setFirmAndPeriod(table);
+      table = setFirmAndPeriod(req, table);
 
       config.sql
         .query(
@@ -491,7 +492,7 @@ export function deleteRecord(
       const id = req.params.id;
 
       config.sql
-        .query(`DELETE ${setFirmAndPeriod(table)} WHERE ${idField}='${id}'`)
+        .query(`DELETE ${setFirmAndPeriod(req, table)} WHERE ${idField}='${id}'`)
         .then(() => res.send())
         .catch((error) => next(new restifyErrors.InternalServerError(error)));
 

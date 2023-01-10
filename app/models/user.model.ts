@@ -9,4 +9,6 @@ export default interface IUser {
     weighbridges?: string;
     inactive?: boolean;
     canSeePrices?: boolean;
+    firmNr?: string;
+    periodNr?: string;
   }

@@ -220,6 +220,7 @@ export function cancel() {
     config.sql
       .query(
         setFirmAndPeriod(
+          req,
           `
             BEGIN
               UPDATE

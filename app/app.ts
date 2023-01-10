@@ -17,6 +17,8 @@ import config from "./config";
 import User from "./models/user.model";
 import { checkErpDatabase } from "./helpers";
 
+import jwt from "jsonwebtoken";
+
 const xss = require("xss-clean");
 const rjwt = require("restify-jwt-community");
 
@@ -47,13 +49,13 @@ const io = require("socket.io")(server, {
 });
 
 i18n.configure({
-  locales: ["en", "tr"],
+  locales: ["tr"],
   register: global,
   objectNotation: true,
   directory: `${__dirname}/locales`,
 });
 
-i18n.setLocale("en");
+i18n.setLocale("tr");
 moment.updateLocale("tr", {});
 
 server.use(restify.plugins.acceptParser(server.acceptable));
