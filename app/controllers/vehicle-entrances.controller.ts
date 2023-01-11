@@ -1,5 +1,5 @@
 import i18n from "i18n";
-import { get } from "lodash";
+import { get, has } from "lodash";
 import { Request, Response, Next } from "restify";
 
 import restifyErrors from "restify-errors";
@@ -13,7 +13,7 @@ import {
   buildSearchInfo,
   getWeighbridgeFilter,
   setLog,
-  setFirmAndPeriod
+  setFirmAndPeriod,
 } from "../helpers";
 
 import { VehicleStatus } from "../constants";
@@ -105,6 +105,7 @@ const updateFields = `
     weighbridge,
     entranceDate,
     approveDate,
+    leaveDate,
     status,
     hasMail,
     hold,
@@ -136,8 +137,9 @@ async function emit(req: Request, next: Next, cb: Function) {
     vehicleEntrance = (
       await config.sql.query(
         `
-        SELECT         
+        SELECT            
           entrances.id AS id,           
+          ISNULL(entrances.hold, 0) AS hold,
           weighbridges.id AS weighbridge,
           drivers.name AS driver,
           vehicles.plateNr AS vehicle,
@@ -170,6 +172,43 @@ async function emit(req: Request, next: Next, cb: Function) {
     carrier = vehicleEntrance.carrier;
 
     lastTransactionDate = vehicleEntrance.lastTransactionDate;
+
+    if (vehicleEntrance.hold && has(req.body, "hold") && !req.body.hold) {
+      await config.sql.query(
+        setFirmAndPeriod(
+          req,
+          `
+            UPDATE
+              Tbl_WB_VehicleEntrances
+            SET
+              leaveDate=GETDATE()
+            FROM
+              Tbl_WB_VehicleEntrances AS VehicleEntrances
+            WHERE
+              id=${req.params.id} AND (
+                id=(
+                  SELECT
+                    vehicleEntrance
+                  FROM
+                    Tbl_WB_ExternalWeighings
+                  WHERE
+                    vehicleEntrance=VehicleEntrances.id AND
+                    ISNULL(secondWeight, 0)<>0
+                ) OR
+                id=(
+                  SELECT
+                    vehicleEntrance
+                  FROM
+                    Tbl_WB_{FFF}_{DD}_Weighings
+                  WHERE
+                    vehicleEntrance=VehicleEntrances.id AND
+                    ISNULL(secondWeight, 0)<>0                
+                )
+              )        
+          `
+        )
+      );
+    }
   } else {
     lastTransactionDate = req.body.entranceDate;
 
@@ -404,7 +443,9 @@ export function detail() {
 export function check() {
   return async (req: Request, res: Response, next: Next) => {
     const data = await config.sql.query(
-      setFirmAndPeriod(req, `
+      setFirmAndPeriod(
+        req,
+        `
         SELECT
           1
         FROM
@@ -427,11 +468,14 @@ export function check() {
                 )
             )
           )
-      `)
+      `
+      )
     );
 
     if (!!data.rowsAffected[0]) {
-      next(new restifyErrors.BadRequestError(i18n.__("valueExists", "Araç girişi")));
+      next(
+        new restifyErrors.BadRequestError(i18n.__("valueExists", "Araç girişi"))
+      );
     }
 
     next();
