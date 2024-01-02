@@ -33,7 +33,14 @@ const tables = `
     (
       SELECT
         SOURCELINK,
-        SUM(AMOUNT * UINFO2/UINFO1) AS AMOUNT
+        SUM(
+          AMOUNT *
+          (
+            CASE WHEN UINFO1=0 OR UINFO2=0 THEN 1
+            ELSE UINFO2/UINFO1
+            END
+          )
+        ) AS AMOUNT
       FROM
         LG_{FFF}_{DD}_STLINE
       WHERE

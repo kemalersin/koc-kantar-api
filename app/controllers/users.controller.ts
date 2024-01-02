@@ -1,14 +1,14 @@
 import i18n from "i18n";
 import crypto from "crypto";
 import jwt from "jsonwebtoken";
-import { lowerFirst, upperFirst, pick, merge, set, map } from "lodash";
+import { lowerFirst, upperFirst, pick, merge, set, get } from "lodash";
 
 import { Request, Response, Next } from "restify";
 
 import restifyErrors from "restify-errors";
 
+import Firm from "../models/firm.model";
 import User from "../models/user.model";
-import SyncInfo from "../models/sync-info.model";
 
 import config from "../config";
 
@@ -19,10 +19,11 @@ import {
   updateRecord,
   deleteRecord,
 } from "../helpers";
+import moment from "moment";
 
 const baseTable = "Tbl_WB_Users";
 const baseFields =
-  "id,username,email,name,role,inactive,canSeePrices,weighbridges";
+  "id,username,email,name,role,inactive,canSeePrices,firms,weighbridges";
 
 function authenticate(user: User, password: string, callback: Function) {
   if (!callback) {
@@ -89,11 +90,11 @@ function encryptPassword(user: User, password: string, callback?: Function) {
   );
 }
 
-function preSave(req: Request, next: Next, cb: Function) {
+function preSave(req: Request, res: Response, next: Next, cb: Function) {
   const user = req.body;
 
   if (!user.password) {
-    return cb();
+    return cb(req, res, next);
   }
 
   makeSalt((saltErr: Error, salt: string) => {
@@ -107,7 +108,7 @@ function preSave(req: Request, next: Next, cb: Function) {
           set(user, "password", hashedPassword);
         }
 
-        cb();
+        cb(req, res, next);
       }
     );
   });
@@ -115,7 +116,7 @@ function preSave(req: Request, next: Next, cb: Function) {
 
 export function auth() {
   return async (req: Request, res: Response, next: Next) => {
-    const { username, password, year } = req.body;
+    const { username, password } = req.body;
 
     if (!(username && password)) {
       return next(
@@ -125,39 +126,11 @@ export function auth() {
       );
     }
 
-    const syncInfo: SyncInfo = (
-      await config.sql.query(
-        `
-          SELECT
-            *
-          FROM
-            Tbl_WB_SyncInfo
-          WHERE
-            year=${year}
-        `
-      )
-    ).recordset[0];
-
-    if (!syncInfo) {
-      return next(
-        new restifyErrors.UnauthorizedError(
-          i18n.__("notFound", upperFirst(i18n.__("year")))
-        )
-      );
-    }
-
     const user: User = (
       await config.sql.query(
         `
           SELECT
-            *,
-            ${syncInfo.year} AS year,
-            '${
-              ("000" + syncInfo.firmNr).slice(-3) || config.erpFirmNr
-            }' AS firmNr,
-            '${
-              ("00" + syncInfo.periodNr).slice(-2) || config.erpPeriodNr
-            }' AS periodNr
+            *
           FROM
             Tbl_WB_Users
           WHERE
@@ -190,6 +163,10 @@ export function auth() {
         );
       }
 
+      if (!(user.role === "admin" || user.firms)) {
+        return next(new restifyErrors.NotAuthorizedError(i18n.__("firmError")));
+      }
+
       let token = jwt.sign(user, config.secret, {
         expiresIn: "30d",
       });
@@ -206,6 +183,7 @@ export function auth() {
             "role",
             "year",
             "canSeePrices",
+            "firms",
             "weighbridges"
           ),
           {
@@ -219,22 +197,35 @@ export function auth() {
   };
 }
 
-export function years() {
-  return (req: Request, res: Response, next: Next) => {
-    config.sql
-      .query(
+export function setFirm() {
+  return async (req: Request, res: Response, next: Next) => {
+    const firm: Firm = (
+      await config.sql.query(
         `
-        SELECT
-          year
-        FROM
-          Tbl_WB_SyncInfo
-        ORDER BY
-          year
-      `
+          SELECT
+            L_CAPIFIRM.NR AS nr,
+            L_CAPIPERIOD.NR AS period,            
+            L_CAPIFIRM.NAME AS name
+          FROM
+            L_CAPIFIRM,
+            L_CAPIPERIOD
+          WHERE            
+            L_CAPIPERIOD.ACTIVE=1 AND
+            L_CAPIPERIOD.FIRMNR=L_CAPIFIRM.NR AND
+            L_CAPIFIRM.NR=${req.body.id}
+        `
       )
-      .then((result: any) =>
-        res.send(map(result.recordsets[0], (record: any) => record.year))
+    ).recordset[0];
+
+    if (!firm?.nr!) {
+      return next(
+        new restifyErrors.NotAcceptableError(
+          i18n.__("entityNotFound", i18n.__("firm"))
+        )
       );
+    }
+
+    res.send(firm);
   };
 }
 

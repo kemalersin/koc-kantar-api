@@ -123,7 +123,7 @@ const sort = {
   orderBy: "lastTransactionDate",
 };
 
-async function emit(req: Request, next: Next, cb: Function) {
+async function emit(req: Request, res: Response, next: Next, cb: Function) {
   const status = req.body.status;
 
   var vehicleEntrance,
@@ -181,6 +181,7 @@ async function emit(req: Request, next: Next, cb: Function) {
             UPDATE
               Tbl_WB_VehicleEntrances
             SET
+              status=${VehicleStatus.Used},
               leaveDate=GETDATE()
             FROM
               Tbl_WB_VehicleEntrances AS VehicleEntrances
@@ -188,7 +189,7 @@ async function emit(req: Request, next: Next, cb: Function) {
               id=${req.params.id} AND (
                 id=(
                   SELECT
-                    vehicleEntrance
+                    TOP 1 vehicleEntrance
                   FROM
                     Tbl_WB_ExternalWeighings
                   WHERE
@@ -197,7 +198,7 @@ async function emit(req: Request, next: Next, cb: Function) {
                 ) OR
                 id=(
                   SELECT
-                    vehicleEntrance
+                    TOP 1 vehicleEntrance
                   FROM
                     Tbl_WB_{FFF}_{DD}_Weighings
                   WHERE
@@ -289,7 +290,7 @@ async function emit(req: Request, next: Next, cb: Function) {
       });
   }
 
-  cb();
+  cb(req, res, next);
 }
 
 export function query() {

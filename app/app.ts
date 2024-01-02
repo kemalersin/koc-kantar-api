@@ -9,6 +9,8 @@ import unless from "express-unless";
 import * as Logger from "bunyan";
 import { Router } from "restify-router";
 import { Request, Response, Next } from "restify";
+
+import restifyErrors from "restify-errors";
 import corsMiddleware from "restify-cors-middleware";
 
 dotenv.config();
@@ -16,8 +18,7 @@ dotenv.config();
 import config from "./config";
 import User from "./models/user.model";
 import { checkErpDatabase } from "./helpers";
-
-import jwt from "jsonwebtoken";
+import { get, indexOf, lowerFirst, set, split } from "lodash";
 
 const xss = require("xss-clean");
 const rjwt = require("restify-jwt-community");
@@ -33,8 +34,8 @@ const log = Logger.createLogger({
 
 const cors = corsMiddleware({
   origins: ["*"],
-  allowHeaders: ["Authorization", "X-Total-Count"],
-  exposeHeaders: ["Authorization", "X-Total-Count"],
+  allowHeaders: ["Authorization", "Firm", "Period", "X-Total-Count"],
+  exposeHeaders: ["Authorization", "Firm", "Period", "X-Total-Count"],
 });
 
 const server = restify.createServer({
@@ -86,6 +87,29 @@ server.pre(checkErpDatabase(), (req: Request, res: Response, next: Next) => {
 
 server.get("/public/*", restify.plugins.serveStaticFiles("./public"));
 
+server.use((req: Request, res: Response, next: Next) => {
+  const user: User = get(req, "user");
+  const firm: string = req.header("Firm");
+  const period: string = req.header("Period");
+
+  if (user && +firm) {
+    const firms: Array<string> = split(user?.firms!, ",");
+
+    if (indexOf(firms, firm) === -1) {
+      return next(
+        new restifyErrors.BadRequestError(
+          i18n.__("invalidValue", lowerFirst(i18n.__("firm")))
+        )
+      );
+    }
+
+    set(req, "firm", firm);
+    set(req, "period", period);
+  }
+
+  next();
+});
+
 glob.sync(`${__dirname}/routes/**/*.{ts,js}`).forEach((file) => {
   import(path.resolve(file)).then((router) =>
     (router.default as Router).applyRoutes(server)
@@ -101,11 +125,11 @@ io.on("connection", (socket: any) => {
     if (user && user.role) {
       socket.join(user.role);
     }
-  }); 
-  
+  });
+
   socket.on("leaveUser", function (user: User) {
     socket.leave(user.role);
-  });   
+  });
 
   socket.on("joinWeighbridge", function (id: number) {
     socket.join(`weighbridge_${id}`);

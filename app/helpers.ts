@@ -43,8 +43,8 @@ export function setFirmAndPeriod(req: Request, query: string) {
     return "";
   }
 
-  query = query.replace(/{FFF}/g, get(req, "user.firmNr") || config.erpFirmNr);
-  query = query.replace(/{DD}/g, get(req, "user.periodNr") || config.erpPeriodNr);
+  query = query.replace(/{FFF}/g, ("000" + +get(req, "firm")).slice(-3));
+  query = query.replace(/{DD}/g, ("00" + +get(req, "period")).slice(-2));
 
   return query;
 }
@@ -119,7 +119,10 @@ export async function setLog(
   }
 
   const user = get(req, "user.id");
-  const weighingsTableName = setFirmAndPeriod(req, "Tbl_WB_{FFF}_{DD}_Weighings");
+  const weighingsTableName = setFirmAndPeriod(
+    req,
+    "Tbl_WB_{FFF}_{DD}_Weighings"
+  );
 
   if (tableName === weighingsTableName && !notes) {
     const weighing = (
@@ -246,16 +249,16 @@ export function checkConnectKey() {
 
 export function getErpAccessToken() {
   return (req: Request, res: Response, next: Next) => {
-    const now = moment(new Date());
+    /*const now = moment(new Date());
     const end = moment(config.erpAccessTokenGeneratedAt);
     const duration = moment.duration(now.diff(end));
     const minutes = duration.asMinutes();
 
-    if (minutes < config.erpAccessTokenTimeout) {
+    if (minutes < +config.erpAccessTokenTimeout) {
       return next();
     }
 
-    config.erpReconnectNextTime = true;
+    config.erpReconnectNextTime = true;*/
 
     got
       .post(config.erpServiceUrl, {
@@ -267,14 +270,15 @@ export function getErpAccessToken() {
         form: {
           username: config.erpUsername,
           password: config.erpPassword,
-          firmno: config.erpFirmNr,
+          firmno: +get(req, "firm"),
           grant_type: "password",
         },
       })
       .then((res: any) => {
-        config.erpAccessToken = res.body.access_token;
-        config.erpAccessTokenGeneratedAt = new Date();
+        //config.erpAccessToken = res.body.access_token;
+        //config.erpAccessTokenGeneratedAt = new Date();
 
+        set(req, "erpAccessToken", res.body.access_token);       
         next();
       })
       .catch(() =>
@@ -338,22 +342,16 @@ export function getRecords(
     }
 
     const result = await config.sql.query(`
-        SELECT
-          *
-        FROM (
-          SELECT
-            ${_fields},           
-            ROW_NUMBER() OVER(ORDER BY ${_baseSort.over}) AS rowNr
-          FROM
-            ${tables}          
-          WHERE
-            ${filterStr || "1=1"}          
-        ) AS t
-        WHERE
-          rowNr BETWEEN ${p * pageSize + 1} AND ${p * pageSize + pageSize}
-        ORDER BY
-          ${sort} ${order}
-      `);
+      SELECT
+        ${_fields}
+      FROM
+        ${tables}          
+      WHERE
+        ${filterStr || "1=1"}          
+      ORDER BY
+        ${sort} ${order}
+      OFFSET ${p * pageSize} ROWS FETCH NEXT ${pageSize} ROWS ONLY
+    `);
 
     const recordset = transform(
       result.recordset,
@@ -403,7 +401,7 @@ export function createRecord(
   preSave?: Function
 ) {
   return (req: Request, res: Response, next: Next) => {
-    const insert = () => {
+    const insert = (req: Request, res: Response, next: Next) => {
       const fieldList = map(req.body, (value, key) => key).join(",");
       const valueList = map(req.body, (value, key) =>
         value === null ? "null" : `'${value.toString().trimStart().trimEnd()}'`
@@ -411,14 +409,16 @@ export function createRecord(
 
       const uniqueValue = uniqueField ? req.body[uniqueField] : null;
 
-      table = setFirmAndPeriod(req, table);
+      const convertedTable: string = setFirmAndPeriod(req, table);
 
       config.sql
-        .query(`INSERT INTO ${table} (${fieldList}) VALUES(${valueList})`)
+        .query(
+          `INSERT INTO ${convertedTable} (${fieldList}) VALUES(${valueList})`
+        )
         .then(() =>
           uniqueField
             ? getRecord(
-                table,
+                convertedTable,
                 fields,
                 uniqueField,
                 uniqueValue,
@@ -430,10 +430,10 @@ export function createRecord(
     };
 
     if (preSave) {
-      return preSave(req, next, insert);
+      return preSave(req, res, next, insert);
     }
 
-    insert();
+    insert(req, res, next);
   };
 }
 
@@ -444,7 +444,7 @@ export function updateRecord(
   idField: string = "id"
 ) {
   return (req: Request, res: Response, next: Next) => {
-    const update = () => {
+    const update = (req: Request, res: Response, next: Next) => {
       const id = req.params.id;
       const updates = map(
         req.body,
@@ -454,13 +454,13 @@ export function updateRecord(
           }'`
       ).join(",");
 
-      table = setFirmAndPeriod(req, table);
+      const convertedTable: string = setFirmAndPeriod(req, table);
 
       config.sql
         .query(
           `
             UPDATE
-              ${table}
+              ${convertedTable}
             SET
               ${updates}
             WHERE
@@ -468,17 +468,17 @@ export function updateRecord(
           `
         )
         .then(() => {
-          setLog(table, req.params.id, req, LogOperationType.Update);
-          getRecord(table, fields)(req, res, next);
+          setLog(convertedTable, req.params.id, req, LogOperationType.Update);
+          getRecord(convertedTable, fields)(req, res, next);
         })
         .catch((error) => next(new restifyErrors.InternalServerError(error)));
     };
 
     if (preSave) {
-      return preSave(req, next, update);
+      return preSave(req, res, next, update);
     }
 
-    update();
+    update(req, res, next);
   };
 }
 
@@ -488,21 +488,23 @@ export function deleteRecord(
   idField: string = "id"
 ) {
   return (req: Request, res: Response, next: Next) => {
-    const _delete = () => {
+    const _delete = (req: Request, res: Response, next: Next) => {
       const id = req.params.id;
 
+      const convertedTable: string = setFirmAndPeriod(req, table);
+
       config.sql
-        .query(`DELETE ${setFirmAndPeriod(req, table)} WHERE ${idField}='${id}'`)
+        .query(`DELETE ${convertedTable} WHERE ${idField}='${id}'`)
         .then(() => res.send())
         .catch((error) => next(new restifyErrors.InternalServerError(error)));
 
-      setLog(table, id, req, LogOperationType.Delete);
+      setLog(convertedTable, id, req, LogOperationType.Delete);
     };
 
     if (preDelete) {
-      return preDelete(req, next, _delete);
+      return preDelete(req, res, next, _delete);
     }
 
-    _delete();
+    _delete(req, res, next);
   };
 }

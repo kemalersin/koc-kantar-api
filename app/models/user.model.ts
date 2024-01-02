@@ -1,3 +1,5 @@
+import Firm from './firm.model';
+
 export default interface IUser {  
     id: number;  
     username: string;
@@ -6,9 +8,9 @@ export default interface IUser {
     email: string;
     role: string;      
     name?: string;  
+    firm?: Firm;
+    firms?: string;
     weighbridges?: string;
     inactive?: boolean;
     canSeePrices?: boolean;
-    firmNr?: string;
-    periodNr?: string;
   }

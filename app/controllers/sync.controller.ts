@@ -7,6 +7,7 @@ import { Request, Response, Next } from "restify";
 import config from "../config";
 import { LogOperationType } from "../constants";
 import { setLog, setFirmAndPeriod } from "../helpers";
+import { get } from "lodash";
 
 const got = require("got");
 
@@ -168,7 +169,7 @@ export function insert() {
           req,
           `
             SELECT
-              PlanOrders.*,              
+              PlanOrders.*,  
               ISNULL(FCT.PROCUREINVEN, OLN.SOURCEINDEX) AS sourceIndex
             FROM
               Tbl_WB_{FFF}_{DD}_PlanOrders AS PlanOrders,
@@ -364,22 +365,22 @@ export function insert() {
             setFirmAndPeriod(
               req,
               `
-            SELECT
-              OLN.*,
-              ORF.TRRATE AS PRICERATE,
-              ITM.CODE AS ITEMCODE,
-              USL.CODE AS UNITCODE
-            FROM
-              LG_{FFF}_ITEMS AS ITM,
-              LG_{FFF}_UNITSETL AS USL,
-              LG_{FFF}_{DD}_ORFLINE AS OLN,
-              LG_{FFF}_{DD}_ORFICHE AS ORF
-            WHERE
-              ITM.LOGICALREF=OLN.STOCKREF AND
-              USL.LOGICALREF=OLN.UOMREF AND
-              ORF.LOGICALREF=OLN.ORDFICHEREF AND
-              OLN.LOGICALREF=${planOrder.order}
-          `
+                SELECT
+                  OLN.*,
+                  ORF.TRRATE AS PRICERATE,
+                  ITM.CODE AS ITEMCODE,
+                  USL.CODE AS UNITCODE
+                FROM
+                  LG_{FFF}_ITEMS AS ITM,
+                  LG_{FFF}_UNITSETL AS USL,
+                  LG_{FFF}_{DD}_ORFLINE AS OLN,
+                  LG_{FFF}_{DD}_ORFICHE AS ORF
+                WHERE
+                  ITM.LOGICALREF=OLN.STOCKREF AND
+                  USL.LOGICALREF=OLN.UOMREF AND
+                  ORF.LOGICALREF=OLN.ORDFICHEREF AND
+                  OLN.LOGICALREF=${planOrder.order}
+              `
             )
           )
           .then(async (orderLine: any) => {
@@ -441,6 +442,7 @@ export function insert() {
               DEDUCTION_PART1: line.DEDUCTIONPART1,
               DEDUCTION_PART2: line.DEDUCTIONPART2,
               DEDUCT_CODE: line.DEDUCTCODE,
+              DESCRIPTION: line.LINEEXP
             });
 
             cb();
@@ -462,7 +464,7 @@ export function insert() {
             {
               responseType: "json",
               headers: {
-                Authorization: "Bearer " + config.erpAccessToken,
+                Authorization: `Bearer ${get(req, "erpAccessToken")}`,
               },
               json: body,
             }
@@ -557,7 +559,7 @@ export function remove() {
           }/${weighing.syncRef}`,
           {
             headers: {
-              Authorization: "Bearer " + config.erpAccessToken,
+              Authorization: `Bearer ${get(req, "erpAccessToken")}`,
             },
           }
         );

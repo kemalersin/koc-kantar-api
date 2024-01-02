@@ -167,7 +167,7 @@ export function updatePlanAndVehicleEntranceStatus(
   tableName: string = "Plans",
   remove?: boolean
 ) {
-  return async (req: Request, next: Next, cb: Function) => {
+  return async (req: Request, res: Response, next: Next, cb: Function) => {
     const id = req.params.id || 0;
 
     const vehicleEntrance =
@@ -395,7 +395,7 @@ export function updatePlanAndVehicleEntranceStatus(
             approveDate=GETDATE(),
             leaveDate=(
               CASE
-                WHEN ${req.body.secondWeight}=0 THEN NULL
+                WHEN ${req.body?.secondWeight! || 0}=0 THEN NULL
                 ELSE
                   CASE
                     WHEN ISNULL(hold, 0)=1 THEN NULL                    
@@ -410,8 +410,8 @@ export function updatePlanAndVehicleEntranceStatus(
         `
       );
     }
-
-    cb();
+    
+    cb(req, res, next);
   };
 }
 

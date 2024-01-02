@@ -116,7 +116,7 @@ async function createWeighingNr(req: Request) {
 }
 
 function updateVehicleEntranceStatus() {
-  return async (req: Request, next: Next, cb: Function) => {
+  return async (req: Request, res: Response, next: Next, cb: Function) => {
     const id = req.params.id || 0;
     const vehicleEntrance = req.body?.vehicleEntrance || 0;
 
@@ -169,7 +169,7 @@ function updateVehicleEntranceStatus() {
       );
     }
 
-    cb();
+    cb(req, res, next);
   };
 }
 

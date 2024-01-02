@@ -1,358 +1,596 @@
-[{
+[
+    {
         "role": "admin",
-        "permissions": [{
-            "resource": "*",
-            "methods": "*",
-            "action": "allow"
-        }]
+        "permissions": [
+            {
+                "resource": "*",
+                "methods": "*",
+                "action": "allow"
+            }
+        ]
     },
     {
         "role": "planner",
-        "permissions": [{
-                "resource": "users/:id",
-                "methods": ["GET"],
+        "permissions": [
+            {
+                "resource": "set-firm",
+                "methods": [
+                    "POST"
+                ],
                 "action": "allow"
             },
             {
                 "resource": "users/:id",
-                "methods": ["PUT"],
+                "methods": [
+                    "GET"
+                ],
+                "action": "allow"
+            },
+            {
+                "resource": "users/:id",
+                "methods": [
+                    "PUT"
+                ],
                 "action": "allow"
             },
             {
                 "resource": "logs/:tableName/:record",
-                "methods": ["GET"],
+                "methods": [
+                    "GET"
+                ],
                 "action": "allow"
             },
             {
                 "resource": "weighbridges",
-                "methods": ["GET"],
+                "methods": [
+                    "GET"
+                ],
                 "action": "allow"
             },
             {
                 "resource": "weighbridges/:id",
-                "methods": ["GET"],
+                "methods": [
+                    "GET"
+                ],
                 "action": "allow"
             },
             {
                 "resource": "vehicle-entrances",
-                "methods": ["GET"],
+                "methods": [
+                    "GET"
+                ],
                 "action": "allow"
             },
             {
                 "resource": "vehicle-entrances/:id",
-                "methods": ["GET", "POST", "PUT", "DELETE"],
+                "methods": [
+                    "GET",
+                    "POST",
+                    "PUT",
+                    "DELETE"
+                ],
+                "action": "allow"
+            },
+            {
+                "resource": "firms",
+                "methods": [
+                    "GET"
+                ],
                 "action": "allow"
             },
             {
                 "resource": "carriers",
-                "methods": ["GET"],
+                "methods": [
+                    "GET"
+                ],
                 "action": "allow"
             },
             {
                 "resource": "warehouses",
-                "methods": ["GET"],
+                "methods": [
+                    "GET"
+                ],
                 "action": "allow"
             },
             {
                 "resource": "clients",
-                "methods": ["GET"],
+                "methods": [
+                    "GET"
+                ],
                 "action": "allow"
             },
             {
                 "resource": "orders",
-                "methods": ["GET"],
+                "methods": [
+                    "GET"
+                ],
                 "action": "allow"
             },
             {
                 "resource": "drivers",
-                "methods": ["GET"],
+                "methods": [
+                    "GET"
+                ],
                 "action": "allow"
             },
             {
                 "resource": "drivers/:id",
-                "methods": ["GET", "POST", "PUT", "DELETE"],
+                "methods": [
+                    "GET",
+                    "POST",
+                    "PUT",
+                    "DELETE"
+                ],
                 "action": "allow"
             },
             {
                 "resource": "vehicles",
-                "methods": ["GET"],
+                "methods": [
+                    "GET"
+                ],
                 "action": "allow"
             },
             {
                 "resource": "vehicles/:id",
-                "methods": ["GET", "POST", "PUT", "DELETE"],
+                "methods": [
+                    "GET",
+                    "POST",
+                    "PUT",
+                    "DELETE"
+                ],
                 "action": "allow"
             },
             {
                 "resource": "plans",
-                "methods": ["GET"],
+                "methods": [
+                    "GET"
+                ],
                 "action": "allow"
             },
             {
                 "resource": "plans/:id",
-                "methods": ["GET", "POST", "PUT", "DELETE"],
+                "methods": [
+                    "GET",
+                    "POST",
+                    "PUT",
+                    "DELETE"
+                ],
                 "action": "allow"
             },
             {
                 "resource": "plan-orders/order-info/:planId",
-                "methods": ["GET"],
+                "methods": [
+                    "GET"
+                ],
                 "action": "allow"
             },
             {
                 "resource": "plan-orders/:planId",
-                "methods": ["GET"],
+                "methods": [
+                    "GET"
+                ],
                 "action": "allow"
-            },            
+            },
             {
                 "resource": "plans-orders",
-                "methods": ["POST", "DELETE"],
+                "methods": [
+                    "POST",
+                    "DELETE"
+                ],
                 "action": "allow"
             },
             {
                 "resource": "weighings",
-                "methods": ["GET"],
+                "methods": [
+                    "GET"
+                ],
                 "action": "allow"
             },
             {
                 "resource": "weighings/:id",
-                "methods": ["GET", "POST", "PUT", "DELETE"],
+                "methods": [
+                    "GET",
+                    "POST",
+                    "PUT",
+                    "DELETE"
+                ],
                 "action": "allow"
             },
             {
                 "resource": "weighing-fixes",
-                "methods": ["GET", "POST", "PUT"],
+                "methods": [
+                    "GET",
+                    "POST",
+                    "PUT"
+                ],
                 "action": "allow"
             },
             {
                 "resource": "order-fixes/:orderNr",
-                "methods": ["GET", "POST", "PUT"],
+                "methods": [
+                    "GET",
+                    "POST",
+                    "PUT"
+                ],
                 "action": "allow"
             },
             {
                 "resource": "external-weighings",
-                "methods": ["GET"],
+                "methods": [
+                    "GET"
+                ],
                 "action": "allow"
             },
             {
                 "resource": "external-weighings/:id",
-                "methods": ["GET", "POST", "PUT", "DELETE"],
+                "methods": [
+                    "GET",
+                    "POST",
+                    "PUT",
+                    "DELETE"
+                ],
                 "action": "allow"
             },
             {
                 "resource": "sync/:id",
-                "methods": ["POST", "DELETE"],
+                "methods": [
+                    "POST",
+                    "DELETE"
+                ],
                 "action": "allow"
             },
             {
                 "resource": "reports",
-                "methods": ["GET"],
+                "methods": [
+                    "GET"
+                ],
                 "action": "allow"
             },
             {
                 "resource": "reports/cancel/:dispatchNr",
-                "methods": ["POST"],
+                "methods": [
+                    "POST"
+                ],
                 "action": "allow"
             }
         ]
     },
     {
         "role": "weigher",
-        "permissions": [{
-                "resource": "users/:id",
-                "methods": ["GET"],
+        "permissions": [
+            {
+                "resource": "set-firm",
+                "methods": [
+                    "POST"
+                ],
                 "action": "allow"
             },
             {
                 "resource": "users/:id",
-                "methods": ["PUT"],
+                "methods": [
+                    "GET"
+                ],
+                "action": "allow"
+            },
+            {
+                "resource": "users/:id",
+                "methods": [
+                    "PUT"
+                ],
                 "action": "allow"
             },
             {
                 "resource": "logs/:tableName/:record",
-                "methods": ["GET"],
+                "methods": [
+                    "GET"
+                ],
                 "action": "allow"
             },
             {
                 "resource": "weighbridges",
-                "methods": ["GET"],
+                "methods": [
+                    "GET"
+                ],
                 "action": "allow"
             },
             {
                 "resource": "weighbridges/:id",
-                "methods": ["GET"],
+                "methods": [
+                    "GET"
+                ],
                 "action": "allow"
-            }, {
+            },
+            {
+                "resource": "firms",
+                "methods": [
+                    "GET"
+                ],
+                "action": "allow"
+            },
+            {
                 "resource": "clients",
-                "methods": ["GET"],
+                "methods": [
+                    "GET"
+                ],
                 "action": "allow"
             },
             {
                 "resource": "carriers",
-                "methods": ["GET"],
+                "methods": [
+                    "GET"
+                ],
                 "action": "allow"
             },
             {
                 "resource": "warehouses",
-                "methods": ["GET"],
+                "methods": [
+                    "GET"
+                ],
                 "action": "allow"
             },
             {
                 "resource": "drivers",
-                "methods": ["GET"],
+                "methods": [
+                    "GET"
+                ],
                 "action": "allow"
             },
             {
                 "resource": "drivers/:id",
-                "methods": ["GET", "POST", "PUT", "DELETE"],
+                "methods": [
+                    "GET",
+                    "POST",
+                    "PUT",
+                    "DELETE"
+                ],
                 "action": "allow"
             },
             {
                 "resource": "vehicles",
-                "methods": ["GET"],
+                "methods": [
+                    "GET"
+                ],
                 "action": "allow"
             },
             {
                 "resource": "vehicles/:id",
-                "methods": ["GET", "POST", "PUT", "DELETE"],
+                "methods": [
+                    "GET",
+                    "POST",
+                    "PUT",
+                    "DELETE"
+                ],
                 "action": "allow"
             },
             {
                 "resource": "vehicle-entrances",
-                "methods": ["GET"],
+                "methods": [
+                    "GET"
+                ],
                 "action": "allow"
             },
             {
                 "resource": "vehicle-entrances/:id",
-                "methods": ["GET", "POST", "PUT", "DELETE"],
+                "methods": [
+                    "GET",
+                    "POST",
+                    "PUT",
+                    "DELETE"
+                ],
                 "action": "allow"
             },
             {
                 "resource": "plans",
-                "methods": ["GET"],
+                "methods": [
+                    "GET"
+                ],
                 "action": "allow"
             },
             {
                 "resource": "plans/:id",
-                "methods": ["GET"],
+                "methods": [
+                    "GET"
+                ],
                 "action": "allow"
             },
             {
                 "resource": "plan-orders/order-info/:planId",
-                "methods": ["GET"],
+                "methods": [
+                    "GET"
+                ],
                 "action": "allow"
             },
             {
                 "resource": "plan-orders/:planId",
-                "methods": ["GET"],
+                "methods": [
+                    "GET"
+                ],
                 "action": "allow"
             },
             {
                 "resource": "weighings",
-                "methods": ["GET"],
+                "methods": [
+                    "GET"
+                ],
                 "action": "allow"
             },
             {
                 "resource": "weighings/:id",
-                "methods": ["GET", "POST", "PUT", "DELETE"],
+                "methods": [
+                    "GET",
+                    "POST",
+                    "PUT",
+                    "DELETE"
+                ],
                 "action": "allow"
             },
             {
                 "resource": "weighing-fixes",
-                "methods": ["GET", "POST", "PUT"],
+                "methods": [
+                    "GET",
+                    "POST",
+                    "PUT"
+                ],
                 "action": "allow"
             },
             {
                 "resource": "order-fixes/:orderNr",
-                "methods": ["GET", "POST", "PUT"],
+                "methods": [
+                    "GET",
+                    "POST",
+                    "PUT"
+                ],
                 "action": "allow"
             },
             {
                 "resource": "external-weighings",
-                "methods": ["GET"],
+                "methods": [
+                    "GET"
+                ],
                 "action": "allow"
             },
             {
                 "resource": "external-weighings/:id",
-                "methods": ["GET", "POST", "PUT", "DELETE"],
+                "methods": [
+                    "GET",
+                    "POST",
+                    "PUT",
+                    "DELETE"
+                ],
                 "action": "allow"
             },
             {
                 "resource": "sync/:id",
-                "methods": ["POST", "DELETE"],
+                "methods": [
+                    "POST",
+                    "DELETE"
+                ],
                 "action": "allow"
             },
             {
                 "resource": "reports",
-                "methods": ["GET"],
+                "methods": [
+                    "GET"
+                ],
                 "action": "allow"
             },
             {
                 "resource": "reports/cancel/:dispatchNr",
-                "methods": ["POST"],
+                "methods": [
+                    "POST"
+                ],
                 "action": "allow"
             }
         ]
     },
     {
         "role": "doorman",
-        "permissions": [{
-                "resource": "users/:id",
-                "methods": ["GET"],
+        "permissions": [
+            {
+                "resource": "set-firm",
+                "methods": [
+                    "POST"
+                ],
                 "action": "allow"
             },
             {
                 "resource": "users/:id",
-                "methods": ["PUT"],
+                "methods": [
+                    "GET"
+                ],
+                "action": "allow"
+            },
+            {
+                "resource": "users/:id",
+                "methods": [
+                    "PUT"
+                ],
                 "action": "allow"
             },
             {
                 "resource": "logs/:tableName/:record",
-                "methods": ["GET"],
+                "methods": [
+                    "GET"
+                ],
                 "action": "allow"
             },
             {
                 "resource": "weighbridges",
-                "methods": ["GET"],
+                "methods": [
+                    "GET"
+                ],
                 "action": "allow"
             },
             {
                 "resource": "weighbridges/:id",
-                "methods": ["GET"],
+                "methods": [
+                    "GET"
+                ],
+                "action": "allow"
+            },
+            {
+                "resource": "firms",
+                "methods": [
+                    "GET"
+                ],
                 "action": "allow"
             },
             {
                 "resource": "carriers",
-                "methods": ["GET"],
+                "methods": [
+                    "GET"
+                ],
                 "action": "allow"
             },
             {
                 "resource": "drivers",
-                "methods": ["GET"],
+                "methods": [
+                    "GET"
+                ],
                 "action": "allow"
             },
             {
                 "resource": "drivers/:id",
-                "methods": ["GET", "POST", "PUT", "DELETE"],
+                "methods": [
+                    "GET",
+                    "POST",
+                    "PUT",
+                    "DELETE"
+                ],
                 "action": "allow"
             },
             {
                 "resource": "vehicles",
-                "methods": ["GET"],
+                "methods": [
+                    "GET"
+                ],
                 "action": "allow"
             },
             {
                 "resource": "vehicles/:id",
-                "methods": ["GET", "POST", "PUT", "DELETE"],
+                "methods": [
+                    "GET",
+                    "POST",
+                    "PUT",
+                    "DELETE"
+                ],
                 "action": "allow"
             },
             {
                 "resource": "vehicle-entrances",
-                "methods": ["GET"],
+                "methods": [
+                    "GET"
+                ],
                 "action": "allow"
             },
             {
                 "resource": "vehicle-entrances/:id",
-                "methods": ["GET", "POST", "PUT", "DELETE"],
+                "methods": [
+                    "GET",
+                    "POST",
+                    "PUT",
+                    "DELETE"
+                ],
                 "action": "allow"
             }
         ]
