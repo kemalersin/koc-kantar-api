@@ -16,7 +16,9 @@ import app from "../app";
 
 const baseTable = "Tbl_WB_Weighbridges";
 const baseFields =
-  "id, name, description, dispatchPrefix, ISNULL(weighingTolerance, 0) AS weighingTolerance, ISNULL(orderTolerance, 0) AS orderTolerance, connectKey";
+  "id, name, description, dispatchPrefix, phoneNr1, phoneNr2, address, " +
+  "ISNULL(weighingTolerance, 0) AS weighingTolerance, ISNULL(orderTolerance, 0) AS orderTolerance, " +
+  "connectKey";
 
 export function setWeight() {
   return (req: Request, res: Response, next: Next) => {

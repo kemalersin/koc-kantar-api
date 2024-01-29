@@ -50,7 +50,10 @@ const baseFields = `
       Weighing.firstWeightDate
     ) AS lastTransactionDate,     
     Weighbridge.id AS [vehicleEntrance.weighbridge.id],       
-    Weighbridge.name AS [vehicleEntrance.weighbridge.name],     
+    Weighbridge.name AS [vehicleEntrance.weighbridge.name],  
+    Weighbridge.phoneNr1 AS [vehicleEntrance.weighbridge.phoneNr1],       
+    Weighbridge.phoneNr2 AS [vehicleEntrance.weighbridge.phoneNr2],           
+    Weighbridge.address AS [vehicleEntrance.weighbridge.address],         
     Carrier.CODE AS [vehicleEntrance.carrier.code],     
     Carrier.TITLE AS [vehicleEntrance.carrier.name],        
     Vehicle.plateNr AS [vehicleEntrance.vehicle.plateNr],
