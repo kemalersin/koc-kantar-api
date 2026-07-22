@@ -166,6 +166,124 @@ export async function setLog(
   );
 }
 
+export async function archiveWeighingHistory(
+  req: Request,
+  weighingId: number
+) {
+  if (!weighingId || (!req.body.secondWeight && !req.body.firstWeight)) {
+    return;
+  }
+
+  const weighingTable = setFirmAndPeriod(req, "Tbl_WB_{FFF}_{DD}_Weighings");
+  const historyTable = setFirmAndPeriod(req, "Tbl_WB_{FFF}_{DD}_WeighingHistories");
+
+  const existing = (
+    await config.sql.query(`
+      SELECT
+        firstWeight,
+        secondWeight,
+        ISNULL(notes, '') AS notes
+      FROM
+        ${weighingTable}
+      WHERE
+        id=${weighingId}
+    `)
+  ).recordset[0];
+
+  if (!existing) {
+    return;
+  }
+
+  let firstWeight: number;
+  let secondWeight: number;
+  let weightDate: string;
+
+  if (req.body.secondWeight) {
+    firstWeight = req.body.firstWeight ?? existing.firstWeight;
+    secondWeight = req.body.secondWeight;
+    weightDate =
+      req.body.secondWeightDate || getSQLDate(new Date(), false);
+  } else {
+    firstWeight = req.body.firstWeight;
+    secondWeight = req.body.secondWeight ?? existing.secondWeight ?? 0;
+    weightDate =
+      req.body.firstWeightDate || getSQLDate(new Date(), false);
+  }
+
+  const lastHistory = (
+    await config.sql.query(`
+      SELECT
+        TOP 1
+        firstWeight,
+        secondWeight
+      FROM
+        ${historyTable}
+      WHERE
+        weighing=${weighingId}
+      ORDER BY
+        id DESC
+    `)
+  ).recordset[0];
+
+  if (
+    lastHistory &&
+    +lastHistory.firstWeight === +firstWeight &&
+    +lastHistory.secondWeight === +secondWeight
+  ) {
+    return;
+  }
+
+  const user = get(req, "user.id") || 0;
+  const isManual = get(req, "manual") ? 1 : 0;
+  const notes = (req.body.notes ?? existing.notes ?? "")
+    .toString()
+    .replace(/'/g, "''");
+
+  await config.sql.query(`
+    INSERT INTO
+      ${historyTable}
+      (
+        weighing,
+        firstWeight,
+        secondWeight,
+        secondWeightDate,
+        notes,
+        [user],
+        isManual
+      )
+      VALUES (
+        ${weighingId},
+        ${firstWeight},
+        ${secondWeight},
+        '${weightDate}',
+        '${notes}',
+        ${user},
+        ${isManual}
+      )
+  `);
+}
+
+export async function deleteWeighingHistories(
+  req: Request,
+  weighingId: number
+) {
+  if (!weighingId) {
+    return;
+  }
+
+  const historyTable = setFirmAndPeriod(
+    req,
+    "Tbl_WB_{FFF}_{DD}_WeighingHistories"
+  );
+
+  await config.sql.query(`
+    DELETE FROM
+      ${historyTable}
+    WHERE
+      weighing=${weighingId}
+  `);
+}
+
 export function convertRefs(refFields: string[]) {
   return async (req: Request, res: Response, next: Next) => {
     forEach(refFields, (refField) =>
@@ -281,7 +399,7 @@ export function getErpAccessToken() {
         set(req, "erpAccessToken", res.body.access_token);       
         next();
       })
-      .catch(() =>
+      .catch((error) => 
         next(
           new restifyErrors.InvalidArgumentError(
             i18n.__("invalidValue", "servis bilgileri")
@@ -507,4 +625,345 @@ export function deleteRecord(
 
     _delete(req, res, next);
   };
+}
+
+const planOrderLotsTable = "Tbl_WB_{FFF}_{DD}_PlanOrderLots";
+
+export function getPlanOrderLotsTable(req: Request) {
+  return setFirmAndPeriod(req, planOrderLotsTable);
+}
+
+function escapeSqlString(value: any) {
+  if (value === null || value === undefined) {
+    return "";
+  }
+
+  return value.toString().replace(/'/g, "''");
+}
+
+export function mapPlanOrderLotRow(row: any) {
+  return {
+    serilot: {
+      slRef: row.slRef,
+      slCode: row.slCode,
+      slName: row.slName,
+      sltRef: row.sltRef,
+      stFicheRef: row.stFicheRef,
+      stTransRef: row.stTransRef,
+      remUnitAmount: row.serilotRemUnitAmount,
+      lineUnit: row.lineUnit,
+      lineUnitCode: row.lineUnitCode,
+      remAmount: row.serilotRemAmount,
+      mainUnit: row.mainUnit,
+      mainUnitCode: row.mainUnitCode,
+      uInfo1: row.uInfo1,
+      uInfo2: row.uInfo2,
+    },
+    remAmount: row.remAmount,
+    remUnitAmount: row.remUnitAmount,
+  };
+}
+
+export async function fetchPlanOrderLotsByPlan(req: Request, planId: number) {
+  return (
+    await config.sql.query(`
+      SELECT
+        id,
+        [plan] AS planId,
+        [order] AS orderId,
+        slRef,
+        sltRef,
+        stFicheRef,
+        stTransRef,
+        remAmount,
+        remUnitAmount,
+        serilotRemAmount,
+        serilotRemUnitAmount,
+        lineUnit,
+        mainUnit,
+        uInfo1,
+        uInfo2,
+        slCode,
+        slName,
+        lineUnitCode,
+        mainUnitCode
+      FROM
+        ${getPlanOrderLotsTable(req)}
+      WHERE
+        [plan]=${planId}
+      ORDER BY
+        id
+    `)
+  ).recordset;
+}
+
+export function attachPlanOrderLotsToRecords(records: any[], lots: any[]) {
+  const lotsByOrder = transform(
+    lots,
+    (result: any, lot: any) => {
+      const orderId = +lot.orderId;
+
+      if (!result[orderId]) {
+        result[orderId] = [];
+      }
+
+      result[orderId].push(mapPlanOrderLotRow(lot));
+    },
+    {}
+  );
+
+  forEach(records, (record: any) => {
+    if (record.item?.tracked) {
+      record.item.lots = lotsByOrder[+record.id] || [];
+    }
+  });
+
+  return records;
+}
+
+export async function fetchPlanOrderLotsForOrder(
+  req: Request,
+  planId: number,
+  orderId: number
+) {
+  return (
+    await fetchPlanOrderLotsByPlan(req, planId)
+  )
+    .filter((lot: any) => +lot.orderId === +orderId)
+    .map(mapPlanOrderLotRow);
+}
+
+export function buildPlanOrderResponse(order: any, lots: any[]) {
+  if (!order?.item?.tracked) {
+    return order;
+  }
+
+  return {
+    ...order,
+    item: {
+      ...order.item,
+      lots,
+    },
+  };
+}
+
+export function toLineUnitQuantity(
+  mainUnitQty: number,
+  uInfo1: number,
+  uInfo2: number
+) {
+  if (!+uInfo2) {
+    return mainUnitQty;
+  }
+
+  return (+mainUnitQty * +uInfo1) / +uInfo2;
+}
+
+export function toMainUnitQuantity(
+  lineUnitQty: number,
+  uInfo1: number,
+  uInfo2: number
+) {
+  if (!+uInfo1) {
+    return lineUnitQty;
+  }
+
+  return (+lineUnitQty * +uInfo2) / +uInfo1;
+}
+
+export function hasDifferentSerilotLineUnit(serilot: any) {
+  const lineUnit = +serilot.lineUnit || 0;
+  const mainUnit = +serilot.mainUnit || 0;
+  const lineUnitCode = serilot.lineUnitCode || "";
+  const mainUnitCode = serilot.mainUnitCode || "";
+
+  return (
+    (lineUnit && mainUnit && lineUnit !== mainUnit) ||
+    (lineUnitCode && mainUnitCode && lineUnitCode !== mainUnitCode)
+  );
+}
+
+export function resolveSerilotQuantities(serilot: any, lot: any) {
+  const uInfo1 = +serilot.uInfo1 || 1;
+  const uInfo2 = +serilot.uInfo2 || 1;
+  const lineUnitCode = serilot.lineUnitCode || "";
+  const mainUnitCode = serilot.mainUnitCode || "";
+
+  if (hasDifferentSerilotLineUnit(serilot)) {
+    const quantity =
+      +lot.remUnitAmount ||
+      (+lot.remAmount
+        ? toLineUnitQuantity(+lot.remAmount, uInfo1, uInfo2)
+        : 0);
+    const muQuantity =
+      +lot.remAmount ||
+      (+quantity ? toMainUnitQuantity(quantity, uInfo1, uInfo2) : 0);
+
+    return {
+      quantity,
+      muQuantity,
+      unitCode: lineUnitCode,
+      uInfo1: quantity || uInfo1,
+      uInfo2: muQuantity || uInfo2,
+    };
+  }
+
+  const muQuantity = +lot.remAmount || +lot.remUnitAmount || 0;
+
+  return {
+    quantity: muQuantity,
+    muQuantity,
+    unitCode: mainUnitCode || lineUnitCode,
+    uInfo1,
+    uInfo2,
+  };
+}
+
+export function resolveDispatchLineFromLots(
+  lots: any[],
+  fallbackLine: { unitCode: string; uInfo1: number; uInfo2: number }
+) {
+  const lotQuantities = lots.map((lot) =>
+    resolveSerilotQuantities(lot.serilot || lot, lot)
+  );
+
+  const firstSerilot = lots[0]?.serilot || lots[0];
+  const first = lotQuantities[0];
+  const totalQuantity = lotQuantities.reduce(
+    (sum, item) => sum + item.quantity,
+    0
+  );
+  const totalMuQuantity = lotQuantities.reduce(
+    (sum, item) => sum + item.muQuantity,
+    0
+  );
+
+  if (hasDifferentSerilotLineUnit(firstSerilot)) {
+    return {
+      quantity: totalQuantity,
+      unitCode: first.unitCode,
+      uInfo1: totalQuantity || 1,
+      uInfo2: totalMuQuantity || 1,
+    };
+  }
+
+  return {
+    quantity: totalMuQuantity,
+    unitCode: first?.unitCode || fallbackLine.unitCode,
+    uInfo1: first?.uInfo1 || fallbackLine.uInfo1,
+    uInfo2: first?.uInfo2 || fallbackLine.uInfo2,
+  };
+}
+
+export function buildLogoSlDetails(lots: any[], sourceWh: number) {
+  if (!lots?.length) {
+    return undefined;
+  }
+
+  return {
+    items: lots.map((lot) => {
+      const serilot = lot.serilot || lot;
+      const { quantity, muQuantity, unitCode, uInfo1, uInfo2 } =
+        resolveSerilotQuantities(serilot, lot);
+
+      return {
+        // Logo: 1 = Lot, 2 = Seri
+        SL_TYPE: 1,
+        SL_CODE: serilot.slCode,
+        SL_NAME: serilot.slName,
+        SLREF: serilot.slRef,
+        SOURCE_SLT_REFERENCE: serilot.sltRef,
+        SOURCE_MT_REFERENCE: serilot.stTransRef,
+        SOURCE_QUANTITY: quantity,
+        IOCODE: 1,
+        SOURCE_WH: sourceWh,
+        QUANTITY: quantity,
+        MU_QUANTITY: muQuantity,
+        UNIT_CODE: unitCode,
+        UNIT_CONV1: uInfo1,
+        UNIT_CONV2: uInfo2,
+        ORGLINKREF: 0,
+      };
+    }),
+  };
+}
+
+export async function replacePlanOrderLots(
+  req: Request,
+  planId: number,
+  orderId: number,
+  tracked: boolean,
+  lots?: any[]
+) {
+  const table = getPlanOrderLotsTable(req);
+
+  await config.sql.query(`
+    DELETE FROM
+      ${table}
+    WHERE
+      [plan]=${planId} AND
+      [order]=${orderId}
+  `);
+
+  if (!tracked || !lots?.length) {
+    return;
+  }
+
+  for (const lot of lots) {
+    const serilot = lot.serilot || {};
+
+    await config.sql.query(`
+      INSERT INTO
+        ${table}
+        (
+          [plan],
+          [order],
+          slRef,
+          sltRef,
+          stFicheRef,
+          stTransRef,
+          remAmount,
+          remUnitAmount,
+          serilotRemAmount,
+          serilotRemUnitAmount,
+          lineUnit,
+          mainUnit,
+          uInfo1,
+          uInfo2,
+          slCode,
+          slName,
+          lineUnitCode,
+          mainUnitCode
+        )
+        VALUES (
+          ${planId},
+          ${orderId},
+          ${serilot.slRef || 0},
+          ${serilot.sltRef || 0},
+          ${serilot.stFicheRef ?? "NULL"},
+          ${serilot.stTransRef ?? "NULL"},
+          ${lot.remAmount || 0},
+          ${lot.remUnitAmount || 0},
+          ${serilot.remAmount ?? "NULL"},
+          ${serilot.remUnitAmount ?? "NULL"},
+          ${serilot.lineUnit ?? "NULL"},
+          ${serilot.mainUnit ?? "NULL"},
+          ${serilot.uInfo1 ?? "NULL"},
+          ${serilot.uInfo2 ?? "NULL"},
+          N'${escapeSqlString(serilot.slCode)}',
+          N'${escapeSqlString(serilot.slName)}',
+          N'${escapeSqlString(serilot.lineUnitCode)}',
+          N'${escapeSqlString(serilot.mainUnitCode)}'
+        )
+    `);
+  }
+}
+
+export async function deletePlanOrderLotsByPlan(req: Request, planId: number) {
+  await config.sql.query(`
+    DELETE FROM
+      ${getPlanOrderLotsTable(req)}
+    WHERE
+      [plan]=${planId}
+  `);
 }

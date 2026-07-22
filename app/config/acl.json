@@ -107,6 +107,13 @@
                 "action": "allow"
             },
             {
+                "resource": "serilots",
+                "methods": [
+                    "GET"
+                ],
+                "action": "allow"
+            },
+            {
                 "resource": "drivers",
                 "methods": [
                     "GET"
@@ -193,6 +200,13 @@
                     "POST",
                     "PUT",
                     "DELETE"
+                ],
+                "action": "allow"
+            },
+            {
+                "resource": "weighings/:weighingId/histories",
+                "methods": [
+                    "GET"
                 ],
                 "action": "allow"
             },
@@ -315,6 +329,13 @@
                 "action": "allow"
             },
             {
+                "resource": "serilots",
+                "methods": [
+                    "GET"
+                ],
+                "action": "allow"
+            },
+            {
                 "resource": "carriers",
                 "methods": [
                     "GET"
@@ -421,6 +442,13 @@
                     "POST",
                     "PUT",
                     "DELETE"
+                ],
+                "action": "allow"
+            },
+            {
+                "resource": "weighings/:weighingId/histories",
+                "methods": [
+                    "GET"
                 ],
                 "action": "allow"
             },

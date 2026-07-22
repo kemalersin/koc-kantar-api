@@ -1,4 +1,5 @@
 import { Request, Response, Next } from "restify";
+import { transform } from "lodash";
 
 import config from "../config";
 
@@ -6,7 +7,13 @@ import {
   setFirmAndPeriod,
   respondWithResult,
   handleError,
-  getRecords,
+  deepen,
+  fetchPlanOrderLotsByPlan,
+  attachPlanOrderLotsToRecords,
+  replacePlanOrderLots,
+  getPlanOrderLotsTable,
+  fetchPlanOrderLotsForOrder,
+  buildPlanOrderResponse,
 } from "../helpers";
 
 const baseTable = "Tbl_WB_{FFF}_{DD}_PlanOrders AS PlanOrder";
@@ -103,6 +110,14 @@ const fields = `
   ITM.LOGICALREF AS [item.id],  
   ITM.CODE AS [item.code],  
   ITM.NAME AS [item.name],  
+  CAST(
+    (
+      CASE
+        WHEN ITM.TRACKTYPE=0 THEN 0
+        ELSE 1
+      END
+    ) AS BIT
+  ) AS [item.tracked],
   ROUND(
     (
       CASE
@@ -156,35 +171,72 @@ const condition = `
 `;
 
 export function query() {
-  return (req: Request, res: Response, next: Next) => {
-    const forWeighing = req.query.forWeighing === "true";
+  return async (req: Request, res: Response, next: Next) => {
+    try {
+      const forWeighing = req.query.forWeighing === "true";
+      const planId = +req.params.planId;
+      const sort = req.query.sort || "planOrderId";
+      const order = req.query.order || "asc";
 
-    getRecords(
-      baseTable,
-      tables,
-      fields,
-      { over: "PlanOrder.id", orderBy: "planOrderId", disablePaging: true },
-      (req: Request) => {
-        var filter = condition;
+      var filter = condition;
 
-        if (forWeighing) {
-          filter = `
-            ${filter} AND
-            (
-              deleteInWeighing IS NULL OR
-              deleteInWeighing=0
-            )
-          `;
-        }
-
+      if (forWeighing) {
         filter = `
           ${filter} AND
-          PlanOrder.[plan]=${req.params.planId}
+          (
+            deleteInWeighing IS NULL OR
+            deleteInWeighing=0
+          )
         `;
-
-        return filter;
       }
-    )(req, res, next);
+
+      filter = `
+        ${filter} AND
+        PlanOrder.[plan]=${planId}
+      `;
+
+      const filterStr = setFirmAndPeriod(req, filter);
+      const tablesStr = setFirmAndPeriod(req, tables);
+
+      const totalCount = (
+        await config.sql.query(`
+          SELECT
+            COUNT(*) AS count
+          FROM
+            ${tablesStr}
+          WHERE
+            ${filterStr}
+        `)
+      ).recordset[0].count;
+
+      const result = await config.sql.query(`
+        SELECT
+          ${fields}
+        FROM
+          ${tablesStr}
+        WHERE
+          ${filterStr}
+        ORDER BY
+          ${sort} ${order}
+      `);
+
+      const recordset = transform(
+        result.recordset,
+        (records: any[], value: any) => {
+          records.push(deepen(value));
+        },
+        []
+      );
+
+      const lots = await fetchPlanOrderLotsByPlan(req, planId);
+
+      attachPlanOrderLotsToRecords(recordset, lots);
+
+      res.setHeader("X-Total-Count", totalCount);
+      res.json(recordset);
+    } catch (error) {
+      handleError(res)(error);
+    }
   };
 }
 
@@ -197,6 +249,23 @@ export function clean() {
         ? setFirmAndPeriod(
           req,
             `
+              DELETE FROM
+                ${getPlanOrderLotsTable(req)}
+              WHERE
+                [plan]=${planId} AND
+                [order] IN (
+                  SELECT
+                    [order]
+                  FROM
+                    Tbl_WB_{FFF}_{DD}_PlanOrders
+                  WHERE
+                    marked=1 AND
+                    [plan]=${planId} AND (
+                      createInWeighing=1 OR
+                      deleteInWeighing=0
+                    )
+                );
+
               DELETE FROM
                 Tbl_WB_{FFF}_{DD}_PlanOrders
               WHERE
@@ -248,12 +317,12 @@ export function clean() {
 }
 
 export function upsert() {
-  return (req: Request, res: Response, next: Next) => {
+  return async (req: Request, res: Response, next: Next) => {
     const plan = req.body.plan;
     const order = req.body.order;
 
-    config.sql
-      .query(
+    try {
+      await config.sql.query(
         setFirmAndPeriod(
           req,
           `
@@ -284,6 +353,7 @@ export function upsert() {
                   createInWeighing,
                   warehouse,
                   condition,
+                  tracked,
                   marked,
                   deleteInWeighing                  
                 )
@@ -295,6 +365,7 @@ export function upsert() {
                   ${order.createInWeighing ? 1 : 0},
                   ${order.warehouse.id}, 
                   ${order.condition},         
+                  ${order.item.tracked ? 1 : 0},
                   0,
                   0
                 )
@@ -307,7 +378,8 @@ export function upsert() {
                   },                  
                   realAmount=${
                     order.realAmount || "realAmount"
-                  },                         
+                  },
+                  tracked=${order.item.tracked ? 1 : 0},                         
                   warehouse=${order.warehouse.id},
                   condition=${order.condition}
               WHERE
@@ -315,9 +387,22 @@ export function upsert() {
                   [order]=${order.id}                  
           `
         )
-      )
-      .then(respondWithResult(res))
-      .catch(handleError);
+      );
+
+      await replacePlanOrderLots(
+        req,
+        plan.id,
+        order.id,
+        order.item?.tracked,
+        order.item?.lots
+      );
+
+      const lots = await fetchPlanOrderLotsForOrder(req, plan.id, order.id);
+
+      respondWithResult(res)(buildPlanOrderResponse(order, lots));
+    } catch (error) {
+      handleError(res)(error);
+    }
   };
 }
 

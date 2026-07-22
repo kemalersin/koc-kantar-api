@@ -6,7 +6,7 @@ import { Request, Response, Next } from "restify";
 
 import config from "../config";
 import { LogOperationType } from "../constants";
-import { setLog, setFirmAndPeriod } from "../helpers";
+import { setLog, setFirmAndPeriod, fetchPlanOrderLotsByPlan, mapPlanOrderLotRow, buildLogoSlDetails, resolveDispatchLineFromLots } from "../helpers";
 import { get } from "lodash";
 
 const got = require("got");
@@ -74,7 +74,7 @@ export function insert() {
                       LG_SLSMAN AS SLS ON SLS.LOGICALREF=ORF.SALESMANREF 
 
                     LEFT OUTER JOIN
-                      LG_EXCHANGE_{FFF} AS EXC ON
+                      L_DAILYEXCHANGES AS EXC ON
                         EXC.CRTYPE=ORF.TRCURR AND
                         EXC.EDATE=CONVERT(date, GETDATE())
                 WHERE
@@ -199,6 +199,11 @@ export function insert() {
       )
     ).recordset;
 
+    const planId = planOrders.length ? planOrders[0].plan : 0;
+    const planOrderLots = planId
+      ? await fetchPlanOrderLotsByPlan(req, planId)
+      : [];
+
     const date = new Date();
 
     const isPurchase = order.TRCODE === 2;
@@ -213,7 +218,7 @@ export function insert() {
     body.DATE = moment(date).format("MM.DD.YYYY");
 
     body.TIME =
-      date.getMilliseconds() +
+      //date.getMilliseconds() +
       256 * date.getSeconds() +
       65536 * date.getMinutes() +
       16777216 * date.getHours();
@@ -225,7 +230,7 @@ export function insert() {
 
     if (req.body.docDate) {
       body.DOC_TIME =
-        body.DOC_DATE.getMilliseconds() +
+        //body.DOC_DATE.getMilliseconds() +
         256 * body.DOC_DATE.getSeconds() +
         65536 * body.DOC_DATE.getMinutes() +
         16777216 * body.DOC_DATE.getHours();
@@ -393,8 +398,12 @@ export function insert() {
               line.SOURCEINDEX = planOrder.warehouse;
               line.SOURCECOSTGRP = planOrder.warehouse;
             } else {
-              line.SOURCEINDEX = planOrder.sourceIndex;
-              line.SOURCECOSTGRP = planOrder.sourceIndex;
+              line.SOURCEINDEX =
+                planOrder.sourceIndex ||
+                planOrder.warehouse ||
+                order.SOURCEINDEX ||
+                line.SOURCEINDEX;
+              line.SOURCECOSTGRP = line.SOURCEINDEX;
 
               if (isTransfer) {
                 line.DESTINDEX = planOrder.warehouse;
@@ -417,33 +426,86 @@ export function insert() {
               }
             }
 
-            items.push({
-              TYPE: 0,
-              MASTER_CODE: line.ITEMCODE,
-              ITEM_CODE: line.ITEMCODE,
-              ORDER_REFERENCE: line.LOGICALREF,
-              SOURCEINDEX: line.SOURCEINDEX,
-              SOURCECOSTGRP: line.SOURCECOSTGRP,
-              DESTINDEX: line.DESTINDEX,
-              DESTCOSTGRP: line.DESTCOSTGRP,
-              QUANTITY: planOrder.realAmount / (line.UINFO2 / line.UINFO1),
-              PRICE: order.PRICERATE ? edtPrice * order.PRICERATE : line.PRICE,
-              CURR_TRANSACTION: order.TRCURR,
-              TC_XRATE: order.PRICERATE,
-              EDT_CURR: order.TRCURR,
-              EDT_PRICE: edtPrice,
-              EXCHLINE_PRICE: edtPrice,
-              UNIT_CODE: line.UNITCODE,
-              UNIT_CONV1: line.UINFO1,
-              UNIT_CONV2: line.UINFO2,
-              VAT_RATE: line.VAT,
-              VATEXCEPT_CODE: line.VATEXCEPTCODE,
-              VATEXCEPT_REASON: line.VATEXCEPTREASON,
-              DEDUCTION_PART1: line.DEDUCTIONPART1,
-              DEDUCTION_PART2: line.DEDUCTIONPART2,
-              DEDUCT_CODE: line.DEDUCTCODE,
-              DESCRIPTION: line.LINEEXP
-            });
+            const orderLots = planOrderLots
+              .filter((lot: any) => +lot.orderId === +planOrder.order)
+              .map(mapPlanOrderLotRow);
+
+            const sourceWh =
+              planOrder.warehouse ||
+              line.SOURCEINDEX ||
+              order.SOURCEINDEX ||
+              body.SOURCE_WH;
+
+            const planAmount = planOrder.realAmount || planOrder.planAmount;
+
+            const buildItem = (
+              quantity: number,
+              unitCode: string,
+              uInfo1: number,
+              uInfo2: number,
+              slDetails?: any
+            ) => {
+              const item: any = {
+                TYPE: 0,
+                MASTER_CODE: line.ITEMCODE,
+                ITEM_CODE: line.ITEMCODE,
+                ORDER_REFERENCE: line.LOGICALREF,
+                SOURCEINDEX: line.SOURCEINDEX,
+                SOURCECOSTGRP: line.SOURCECOSTGRP,
+                DESTINDEX: line.DESTINDEX,
+                DESTCOSTGRP: line.DESTCOSTGRP,
+                QUANTITY: quantity,
+                PRICE: order.PRICERATE ? edtPrice * order.PRICERATE : line.PRICE,
+                CURR_TRANSACTION: order.TRCURR,
+                TC_XRATE: order.PRICERATE,
+                EDT_CURR: order.TRCURR,
+                EDT_PRICE: edtPrice,
+                EXCHLINE_PRICE: edtPrice,
+                UNIT_CODE: unitCode,
+                UNIT_CONV1: uInfo1,
+                UNIT_CONV2: uInfo2,
+                VAT_RATE: line.VAT,
+                VATEXCEPT_CODE: line.VATEXCEPTCODE,
+                VATEXCEPT_REASON: line.VATEXCEPTREASON,
+                DEDUCTION_PART1: line.DEDUCTIONPART1,
+                DEDUCTION_PART2: line.DEDUCTIONPART2,
+                DEDUCT_CODE: line.DEDUCTCODE,
+                DESCRIPTION: line.LINEEXP,
+              };
+
+              if (slDetails) {
+                item.SL_DETAILS = slDetails;
+              }
+
+              return item;
+            };
+
+            if (+planOrder.tracked && orderLots.length) {
+              const dispatchLine = resolveDispatchLineFromLots(orderLots, {
+                unitCode: line.UNITCODE,
+                uInfo1: line.UINFO1,
+                uInfo2: line.UINFO2,
+              });
+
+              items.push(
+                buildItem(
+                  dispatchLine.quantity,
+                  dispatchLine.unitCode,
+                  dispatchLine.uInfo1,
+                  dispatchLine.uInfo2,
+                  buildLogoSlDetails(orderLots, sourceWh)
+                )
+              );
+            } else {
+              items.push(
+                buildItem(
+                  planAmount / (line.UINFO2 / line.UINFO1),
+                  line.UNITCODE,
+                  line.UINFO1,
+                  line.UINFO2
+                )
+              );
+            }
 
             cb();
           });

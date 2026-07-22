@@ -7,7 +7,6 @@ export default interface IPlanOrder {
     orderNr: string;
     client: Client;
     item: Item;
-    lot: string;
     itemType: number;  
     warehouse: Warehouse;    
     orderAmount: number;
