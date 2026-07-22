@@ -103,6 +103,14 @@ const fields = `
   ITM.CODE AS [item.code],  
   ITM.NAME AS [item.name],    
   ITM.CARDTYPE AS [item.cardType],
+  CAST(
+    (
+      CASE
+        WHEN ITM.TRACKTYPE=0 THEN 0
+        ELSE 1
+      END
+    ) AS BIT
+  ) AS [item.tracked],
   WHS.NR AS [warehouse.id],
   WHS.NAME AS [warehouse.name],
 

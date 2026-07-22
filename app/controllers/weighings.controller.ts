@@ -1,8 +1,11 @@
-import { set } from "lodash";
+import { set, transform } from "lodash";
 import { Request, Response, Next } from "restify";
+import restifyErrors from "restify-errors";
 
 import { updatePlanAndVehicleEntranceStatus } from "./plans.controller";
+import { getWeighingHistories } from "./weighing-histories.controller";
 
+import config from "../config";
 import { WeighingStatus } from "../constants";
 
 import {
@@ -13,6 +16,10 @@ import {
   getSQLDate,
   buildSearchInfo,
   getWeighbridgeFilter,
+  archiveWeighingHistory,
+  setFirmAndPeriod,
+  deepen,
+  deleteWeighingHistories,
 } from "../helpers";
 
 const baseTable = "Tbl_WB_{FFF}_{DD}_Weighings AS Weighing";
@@ -361,16 +368,46 @@ export function query() {
 }
 
 export function detail() {
-  return getRecords(
-    baseTable,
-    tables,
-    baseFields,
-    sort,
-    (req: Request) => {
-      return `Weighing.id='${req.params.id}'`;
-    },
-    true
-  );
+  return async (req: Request, res: Response, next: Next) => {
+    try {
+      const filterStr = setFirmAndPeriod(req, `Weighing.id='${req.params.id}'`);
+      const tablesStr = setFirmAndPeriod(req, tables);
+
+      const result = await config.sql.query(`
+        SELECT
+          ${baseFields}
+        FROM
+          ${tablesStr}
+        WHERE
+          ${filterStr}
+      `);
+
+      if (!result.recordset.length) {
+        return next(new restifyErrors.NotFoundError());
+      }
+
+      const recordset = transform(
+        result.recordset,
+        (records: any[], value: any) => {
+          if (!req.user.canSeePrices) {
+            delete value["price"];
+          }
+
+          records.push(deepen(value));
+          return records;
+        },
+        []
+      );
+
+      const weighing = recordset[0];
+      weighing.histories = await getWeighingHistories(req, weighing.id);
+
+      res.setHeader("X-Total-Count", 1);
+      res.json(weighing);
+    } catch (error) {
+      next(new restifyErrors.InternalServerError(error));
+    }
+  };
 }
 
 export function insert() {
@@ -382,17 +419,30 @@ export function insert() {
   );
 }
 
+function beforeUpdate() {
+  return async (req: Request, res: Response, next: Next, cb: Function) => {
+    if (
+      req.params.id &&
+      (req.body.secondWeight || req.body.firstWeight)
+    ) {
+      await archiveWeighingHistory(req, +req.params.id);
+    }
+
+    updatePlanAndVehicleEntranceStatus("Weighings")(req, res, next, cb);
+  };
+}
+
 export function update() {
-  return updateRecord(
-    updateTable,
-    updateFields,
-    updatePlanAndVehicleEntranceStatus("Weighings")
-  );
+  return updateRecord(updateTable, updateFields, beforeUpdate());
+}
+
+function beforeDelete() {
+  return async (req: Request, res: Response, next: Next, cb: Function) => {
+    await deleteWeighingHistories(req, +req.params.id);
+    updatePlanAndVehicleEntranceStatus("Weighings", true)(req, res, next, cb);
+  };
 }
 
 export function remove() {
-  return deleteRecord(
-    updateTable,
-    updatePlanAndVehicleEntranceStatus("Weighings", true)
-  );
+  return deleteRecord(updateTable, beforeDelete());
 }
