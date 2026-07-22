@@ -13,4 +13,7 @@ export default interface ISerilot {
   mainUnitCode: string;
   uInfo1: number;
   uInfo2: number;
+  variantRef?: number;
+  variantCode?: string;
+  variantName?: string;
 }

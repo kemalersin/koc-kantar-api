@@ -21,7 +21,6 @@ export default interface IPlanOrder {
     originalAmount: number;
     originalBundleCount: number;  
     originalBundleWeight: number; 
-    condition: number;
     createInWeighing: boolean;
     deleteInWeighing: boolean;
   }

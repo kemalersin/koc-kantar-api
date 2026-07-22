@@ -83,6 +83,9 @@ const tables = `
   LG_{FFF}_ITEMS AS IT,
   LG_{FFF}_{DD}_ORFLINE AS OLN
   LEFT OUTER JOIN
+    LG_{FFF}_VARIANT AS VRNT
+      ON VRNT.LOGICALREF=OLN.VARIANTREF AND ISNULL(OLN.VARIANTREF, 0)>0
+  LEFT OUTER JOIN
     ${getPlanOrder(false)} AS planOrders ON planOrders.[order]=OLN.LOGICALREF  
   LEFT OUTER JOIN     
     ${getPlanOrder(
@@ -108,8 +111,15 @@ const baseFields = `
   OLN.CLOSED AS closed,  
   CL.CODE AS clientCode,  
   CL.DEFINITION_ AS clientName,
-  IT.CODE AS itemCode,
-  IT.NAME AS itemName,  
+  CASE
+    WHEN ISNULL(OLN.VARIANTREF, 0)>0 THEN VRNT.CODE
+    ELSE IT.CODE
+  END AS itemCode,
+  CASE
+    WHEN ISNULL(OLN.VARIANTREF, 0)>0 THEN VRNT.NAME
+    ELSE IT.NAME
+  END AS itemName,
+  OLN.VARIANTREF AS variantRef,
   (
     CASE
       WHEN OLN.TRRATE=0 THEN
@@ -171,7 +181,9 @@ export function query() {
             ORF.DOCODE LIKE '%${req.query.q}%' OR            
             CL.DEFINITION_ LIKE '%${req.query.q}%' OR        
             IT.CODE LIKE '%${req.query.q}%' OR
-            IT.NAME LIKE '%${req.query.q}%'
+            IT.NAME LIKE '%${req.query.q}%' OR
+            VRNT.CODE LIKE '%${req.query.q}%' OR
+            VRNT.NAME LIKE '%${req.query.q}%'
           )             
         `;
     }
@@ -198,7 +210,7 @@ export function query() {
       buildSearchInfo("ORF.FICHENO", searchInfo.orderNr);
       buildSearchInfo("ORF.DOCODE", searchInfo.docNr);
       buildSearchInfo("CL.CODE,CL.DEFINITION_", searchInfo.client);
-      buildSearchInfo("IT.CODE,IT.NAME", searchInfo.item);
+      buildSearchInfo("IT.CODE,IT.NAME,VRNT.CODE,VRNT.NAME", searchInfo.item);
 
       if (searchQuery) {
         filter = `

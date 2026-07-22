@@ -6,7 +6,7 @@ import { Request, Response, Next } from "restify";
 
 import config from "../config";
 import { LogOperationType } from "../constants";
-import { setLog, setFirmAndPeriod, fetchPlanOrderLotsByPlan, mapPlanOrderLotRow, buildLogoSlDetails, resolveDispatchLineFromLots } from "../helpers";
+import { setLog, setFirmAndPeriod, fetchPlanOrderLotsByPlan, mapPlanOrderLotRow, buildLogoSlDetails, resolveDispatchLineFromLots, consolidatePlanOrdersByOrder } from "../helpers";
 import { get } from "lodash";
 
 const got = require("got");
@@ -199,7 +199,11 @@ export function insert() {
       )
     ).recordset;
 
-    const planId = planOrders.length ? planOrders[0].plan : 0;
+    const consolidatedPlanOrders = consolidatePlanOrdersByOrder(planOrders);
+
+    const planId = consolidatedPlanOrders.length
+      ? consolidatedPlanOrders[0].plan
+      : 0;
     const planOrderLots = planId
       ? await fetchPlanOrderLotsByPlan(req, planId)
       : [];
@@ -358,7 +362,7 @@ export function insert() {
     var items: any = [];
 
     async.eachSeries(
-      planOrders,
+      consolidatedPlanOrders,
       (planOrder: any, cb: Function) => {
         if (isTransfer && items.length === 0) {
           body.DEST_WH = planOrder.warehouse;
@@ -374,16 +378,24 @@ export function insert() {
                   OLN.*,
                   ORF.TRRATE AS PRICERATE,
                   ITM.CODE AS ITEMCODE,
-                  USL.CODE AS UNITCODE
+                  USL.CODE AS UNITCODE,
+                  VRNT.CODE AS VARIANTCODE,
+                  VRNT.NAME AS VARIANTNAME
                 FROM
-                  LG_{FFF}_ITEMS AS ITM,
-                  LG_{FFF}_UNITSETL AS USL,
-                  LG_{FFF}_{DD}_ORFLINE AS OLN,
-                  LG_{FFF}_{DD}_ORFICHE AS ORF
+                  LG_{FFF}_{DD}_ORFLINE AS OLN
+                  INNER JOIN
+                    LG_{FFF}_{DD}_ORFICHE AS ORF
+                      ON ORF.LOGICALREF=OLN.ORDFICHEREF
+                  INNER JOIN
+                    LG_{FFF}_ITEMS AS ITM
+                      ON ITM.LOGICALREF=OLN.STOCKREF
+                  INNER JOIN
+                    LG_{FFF}_UNITSETL AS USL
+                      ON USL.LOGICALREF=OLN.UOMREF
+                  LEFT OUTER JOIN
+                    LG_{FFF}_VARIANT AS VRNT
+                      ON VRNT.LOGICALREF=OLN.VARIANTREF AND ISNULL(OLN.VARIANTREF, 0)>0
                 WHERE
-                  ITM.LOGICALREF=OLN.STOCKREF AND
-                  USL.LOGICALREF=OLN.UOMREF AND
-                  ORF.LOGICALREF=OLN.ORDFICHEREF AND
                   OLN.LOGICALREF=${planOrder.order}
               `
             )
@@ -475,6 +487,12 @@ export function insert() {
 
               if (slDetails) {
                 item.SL_DETAILS = slDetails;
+              }
+
+              if (+line.VARIANTREF > 0) {
+                item.VARIANTREF = line.VARIANTREF;
+                item.VARIANTCODE = line.VARIANTCODE;
+                item.VARIANTNAME = line.VARIANTNAME;
               }
 
               return item;

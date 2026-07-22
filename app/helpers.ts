@@ -786,36 +786,32 @@ export function hasDifferentSerilotLineUnit(serilot: any) {
 export function resolveSerilotQuantities(serilot: any, lot: any) {
   const uInfo1 = +serilot.uInfo1 || 1;
   const uInfo2 = +serilot.uInfo2 || 1;
-  const lineUnitCode = serilot.lineUnitCode || "";
-  const mainUnitCode = serilot.mainUnitCode || "";
+  const mainUnitCode = serilot.mainUnitCode || serilot.lineUnitCode || "";
+  const differentLineUnit = hasDifferentSerilotLineUnit(serilot);
 
-  if (hasDifferentSerilotLineUnit(serilot)) {
-    const quantity =
-      +lot.remUnitAmount ||
-      (+lot.remAmount
-        ? toLineUnitQuantity(+lot.remAmount, uInfo1, uInfo2)
-        : 0);
-    const muQuantity =
-      +lot.remAmount ||
-      (+quantity ? toMainUnitQuantity(quantity, uInfo1, uInfo2) : 0);
+  let muQuantity = +lot.remAmount || 0;
 
-    return {
-      quantity,
-      muQuantity,
-      unitCode: lineUnitCode,
-      uInfo1: quantity || uInfo1,
-      uInfo2: muQuantity || uInfo2,
-    };
+  if (!muQuantity && +lot.remUnitAmount) {
+    muQuantity = differentLineUnit
+      ? toMainUnitQuantity(+lot.remUnitAmount, uInfo1, uInfo2)
+      : +lot.remUnitAmount;
   }
 
-  const muQuantity = +lot.remAmount || +lot.remUnitAmount || 0;
+  const quantity = muQuantity;
+  const outputUInfo1 = differentLineUnit ? 1 : uInfo1;
+  const outputUInfo2 = differentLineUnit ? 1 : uInfo2;
+  const sourceQuantity = differentLineUnit
+    ? +lot.remUnitAmount ||
+      (+muQuantity ? toLineUnitQuantity(muQuantity, uInfo1, uInfo2) : 0)
+    : muQuantity;
 
   return {
-    quantity: muQuantity,
+    quantity,
     muQuantity,
-    unitCode: mainUnitCode || lineUnitCode,
-    uInfo1,
-    uInfo2,
+    sourceQuantity,
+    unitCode: mainUnitCode,
+    uInfo1: outputUInfo1,
+    uInfo2: outputUInfo2,
   };
 }
 
@@ -827,32 +823,32 @@ export function resolveDispatchLineFromLots(
     resolveSerilotQuantities(lot.serilot || lot, lot)
   );
 
-  const firstSerilot = lots[0]?.serilot || lots[0];
   const first = lotQuantities[0];
   const totalQuantity = lotQuantities.reduce(
     (sum, item) => sum + item.quantity,
     0
   );
-  const totalMuQuantity = lotQuantities.reduce(
-    (sum, item) => sum + item.muQuantity,
-    0
-  );
-
-  if (hasDifferentSerilotLineUnit(firstSerilot)) {
-    return {
-      quantity: totalQuantity,
-      unitCode: first.unitCode,
-      uInfo1: totalQuantity || 1,
-      uInfo2: totalMuQuantity || 1,
-    };
-  }
 
   return {
-    quantity: totalMuQuantity,
+    quantity: totalQuantity,
     unitCode: first?.unitCode || fallbackLine.unitCode,
     uInfo1: first?.uInfo1 || fallbackLine.uInfo1,
     uInfo2: first?.uInfo2 || fallbackLine.uInfo2,
   };
+}
+
+export function consolidatePlanOrdersByOrder(planOrders: any[]) {
+  const byOrder = new Map<number, any>();
+
+  for (const planOrder of planOrders) {
+    const orderId = +planOrder.order;
+
+    if (!byOrder.has(orderId)) {
+      byOrder.set(orderId, planOrder);
+    }
+  }
+
+  return Array.from(byOrder.values());
 }
 
 export function buildLogoSlDetails(lots: any[], sourceWh: number) {
@@ -863,7 +859,7 @@ export function buildLogoSlDetails(lots: any[], sourceWh: number) {
   return {
     items: lots.map((lot) => {
       const serilot = lot.serilot || lot;
-      const { quantity, muQuantity, unitCode, uInfo1, uInfo2 } =
+      const { quantity, muQuantity, sourceQuantity, unitCode, uInfo1, uInfo2 } =
         resolveSerilotQuantities(serilot, lot);
 
       return {
@@ -874,7 +870,7 @@ export function buildLogoSlDetails(lots: any[], sourceWh: number) {
         SLREF: serilot.slRef,
         SOURCE_SLT_REFERENCE: serilot.sltRef,
         SOURCE_MT_REFERENCE: serilot.stTransRef,
-        SOURCE_QUANTITY: quantity,
+        SOURCE_QUANTITY: sourceQuantity,
         IOCODE: 1,
         SOURCE_WH: sourceWh,
         QUANTITY: quantity,

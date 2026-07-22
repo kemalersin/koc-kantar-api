@@ -94,7 +94,10 @@ const tables = `
   LG_{FFF}_CLCARD AS CL,
   LG_{FFF}_ITEMS AS ITM,
   LG_{FFF}_{DD}_ORFICHE AS ORF,
-  LG_{FFF}_{DD}_ORFLINE AS OLN 
+  LG_{FFF}_{DD}_ORFLINE AS OLN
+  LEFT OUTER JOIN
+    LG_{FFF}_VARIANT AS VRNT
+      ON VRNT.LOGICALREF=OLN.VARIANTREF AND ISNULL(OLN.VARIANTREF, 0)>0
   LEFT OUTER JOIN
     ${getPlanOrder(false)} AS planOrders ON planOrders.[order]=OLN.LOGICALREF  
   LEFT OUTER JOIN     
@@ -108,8 +111,15 @@ const fields = `
   CL.CODE AS [client.code],  
   CL.DEFINITION_ AS [client.name],    
   ITM.LOGICALREF AS [item.id],  
-  ITM.CODE AS [item.code],  
-  ITM.NAME AS [item.name],  
+  CASE
+    WHEN ISNULL(OLN.VARIANTREF, 0)>0 THEN VRNT.CODE
+    ELSE ITM.CODE
+  END AS [item.code],
+  CASE
+    WHEN ISNULL(OLN.VARIANTREF, 0)>0 THEN VRNT.NAME
+    ELSE ITM.NAME
+  END AS [item.name],
+  OLN.VARIANTREF AS [item.variantRef],
   CAST(
     (
       CASE
@@ -149,8 +159,6 @@ const fields = `
       PlanOrder.realAmount
     END
   ) realAmount,   
-
-  ISNULL(PlanOrder.condition, 1) AS condition,
 
   ISNULL(PlanOrder.warehouse, WHS.NR) AS [warehouse.id],
   WHS.NAME AS [warehouse.name]
@@ -352,7 +360,6 @@ export function upsert() {
                   realAmount,                                  
                   createInWeighing,
                   warehouse,
-                  condition,
                   tracked,
                   marked,
                   deleteInWeighing                  
@@ -364,7 +371,6 @@ export function upsert() {
                   ${order.realAmount || order.planAmount},                 
                   ${order.createInWeighing ? 1 : 0},
                   ${order.warehouse.id}, 
-                  ${order.condition},         
                   ${order.item.tracked ? 1 : 0},
                   0,
                   0
@@ -380,8 +386,7 @@ export function upsert() {
                     order.realAmount || "realAmount"
                   },
                   tracked=${order.item.tracked ? 1 : 0},                         
-                  warehouse=${order.warehouse.id},
-                  condition=${order.condition}
+                  warehouse=${order.warehouse.id}
               WHERE
                   [plan]=${plan.id} AND
                   [order]=${order.id}                  

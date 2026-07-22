@@ -22,7 +22,10 @@ const tables = `
   Tbl_WB_Vehicles AS Vehicle,      
   LG_{FFF}_CLCARD AS CL,
   LG_{FFF}_ITEMS AS IT,  
-  LG_{FFF}_{DD}_ORFLINE AS OLN,
+  LG_{FFF}_{DD}_ORFLINE AS OLN
+  LEFT OUTER JOIN
+    LG_{FFF}_VARIANT AS VRNT
+      ON VRNT.LOGICALREF=OLN.VARIANTREF AND ISNULL(OLN.VARIANTREF, 0)>0,
   LG_{FFF}_{DD}_ORFICHE AS ORF,
   LG_{FFF}_{DD}_STFICHE AS STF,    
   LG_{FFF}_{DD}_STLINE AS STL
@@ -74,8 +77,15 @@ const baseFields = `
   Weighing.secondWeightDate AS lastTransactionDate,
   CL.CODE AS clientCode,   
   CL.DEFINITION_ AS clientName,
-  IT.CODE AS itemCode,
-  IT.NAME AS itemName,
+  CASE
+    WHEN ISNULL(OLN.VARIANTREF, 0)>0 THEN VRNT.CODE
+    ELSE IT.CODE
+  END AS itemCode,
+  CASE
+    WHEN ISNULL(OLN.VARIANTREF, 0)>0 THEN VRNT.NAME
+    ELSE IT.NAME
+  END AS itemName,
+  OLN.VARIANTREF AS variantRef,
   (
     CASE
       WHEN STL.TRRATE=0 THEN
@@ -85,7 +95,6 @@ const baseFields = `
     END
   ) AS price,  
   PlanOrder.realAmount AS selfWeight,
-  ISNULL(PlanOrder.condition, 1) AS condition,
   (STL.AMOUNT * STL.UINFO2/STL.UINFO1) AS dispatchWeight,
   ISNULL(RTL.AMOUNT, 0) AS returnWeight
 `;
@@ -136,6 +145,8 @@ export function query() {
             CL.DEFINITION_ LIKE '%${req.query.q}%' OR        
             IT.CODE LIKE '%${req.query.q}%' OR
             IT.NAME LIKE '%${req.query.q}%' OR
+            VRNT.CODE LIKE '%${req.query.q}%' OR
+            VRNT.NAME LIKE '%${req.query.q}%' OR
             Driver.name LIKE '%${req.query.q}%' OR
             Vehicle.plateNr LIKE '%${req.query.q}%'
           )             
@@ -150,7 +161,7 @@ export function query() {
         { fields: "STF.FICHENO", value: searchInfo.dispatchNr },
         { fields: "INV.FICHENO", value: searchInfo.invoiceNr },
         { fields: "CL.CODE,CL.DEFINITION_", value: searchInfo.client },
-        { fields: "IT.CODE,IT.NAME", value: searchInfo.item },
+        { fields: "IT.CODE,IT.NAME,VRNT.CODE,VRNT.NAME", value: searchInfo.item },
         { fields: "Carrier.TITLE", value: searchInfo.carrier },
         { fields: "Vehicle.plateNr", value: searchInfo.plateNr },
         { fields: "Driver.name,Driver.tckNr", value: searchInfo.driver },
@@ -174,10 +185,6 @@ export function query() {
         }
       } else {
         filter = `${filter} AND [Plan].planType NOT IN (${PlanType.Purchase}, ${PlanType.Transfer})`;
-      }
-
-      if (+searchInfo.condition) {
-        filter = `${filter} AND ISNULL(PlanOrder.Condition, 1)=${searchInfo.condition}`;
       }
 
       if (+searchInfo.weighbridge) {

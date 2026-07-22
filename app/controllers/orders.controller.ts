@@ -81,7 +81,10 @@ const tables = `
   LG_{FFF}_CLCARD AS CL,
   LG_{FFF}_ITEMS AS ITM,
   LG_{FFF}_{DD}_ORFICHE AS ORF,
-  ${baseTable}   
+  ${baseTable}
+  LEFT OUTER JOIN
+    LG_{FFF}_VARIANT AS VRNT
+      ON VRNT.LOGICALREF=OLN.VARIANTREF AND ISNULL(OLN.VARIANTREF, 0)>0
   LEFT OUTER JOIN
     ${getPlanOrder(false)} AS planOrders ON planOrders.[order]=OLN.LOGICALREF  
   LEFT OUTER JOIN     
@@ -100,8 +103,15 @@ const fields = `
   CL.CODE AS clientCode,    
   CL.DEFINITION_ AS clientName,     
   ITM.LOGICALREF AS [item.id],  
-  ITM.CODE AS [item.code],  
-  ITM.NAME AS [item.name],    
+  CASE
+    WHEN ISNULL(OLN.VARIANTREF, 0)>0 THEN VRNT.CODE
+    ELSE ITM.CODE
+  END AS [item.code],
+  CASE
+    WHEN ISNULL(OLN.VARIANTREF, 0)>0 THEN VRNT.NAME
+    ELSE ITM.NAME
+  END AS [item.name],
+  OLN.VARIANTREF AS [item.variantRef],
   ITM.CARDTYPE AS [item.cardType],
   CAST(
     (
@@ -124,8 +134,6 @@ const fields = `
 
   OLN.PRICE AS price,
   OLN.TOTAL AS total,
-
-  1 AS condition,
   
   ROUND(
     ((OLN.AMOUNT - ${shippedAmount}) * OLN.UINFO2/OLN.UINFO1) -
@@ -199,7 +207,9 @@ export function query() {
             CL.CODE LIKE '%${req.query.q}%' OR
             CL.DEFINITION_ LIKE '%${req.query.q}%' OR              
             ITM.CODE LIKE '%${req.query.q}%' OR
-            ITM.NAME LIKE '%${req.query.q}%'
+            ITM.NAME LIKE '%${req.query.q}%' OR
+            VRNT.CODE LIKE '%${req.query.q}%' OR
+            VRNT.NAME LIKE '%${req.query.q}%'
           )
         `;
       }
@@ -226,7 +236,7 @@ export function query() {
         buildSearchInfo("ORF.FICHENO", searchInfo.orderNr);
         buildSearchInfo("ORF.DOCODE", searchInfo.docNr);        
         buildSearchInfo("CL.CODE,CL.DEFINITION_", searchInfo.client);
-        buildSearchInfo("ITM.CODE,ITM.NAME", searchInfo.item);  
+        buildSearchInfo("ITM.CODE,ITM.NAME,VRNT.CODE,VRNT.NAME", searchInfo.item);
   
         if (searchQuery) {
           filter = `
